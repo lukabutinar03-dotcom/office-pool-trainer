@@ -88,6 +88,9 @@ class ShotSettings:
     differ: float = 30.0
     contrast: float = 35.0  # how far a ball's colour is from the cloth around it (CIELAB distance, 0-255)
     surround: float = 0.06  # how far around a spot the cloth's colour is taken from, as a share of the width
+    # Inside a pocket, small reflections can resemble balls. Require this equivalent diameter
+    # as a share of the playing width for blobs fully contained in a pocket circle.
+    pocket_ball_min: float = 0.024
 
 
 @dataclass(frozen=True)
@@ -241,6 +244,7 @@ def find_balls(
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
+    pocket_min = min(s.pocket_ball_min * cloth_width, largest)
 
     def ball_like(bw: int, bh: int, area: int) -> bool:
         width = np.sqrt(4 * area / np.pi)  # of a circle with the same area
@@ -266,8 +270,17 @@ def find_balls(
             change = np.median(current - table.empty_lab[rows, columns], axis=(0, 1))
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
-        mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
+        rows, columns = slice(by, by + bh), slice(bx, bx + bw)
+        mask = labels[rows, columns] == i
         width = np.sqrt(4 * area / np.pi)
+        if (
+            width < pocket_min
+            and table.pocket_area is not None
+            and table.pocket_area[y, x]
+            and table.pocket_area[rows, columns][mask].all()
+        ):
+            continue
+        mask = mask.astype(np.uint8)
         parts = []
         if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
             parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))

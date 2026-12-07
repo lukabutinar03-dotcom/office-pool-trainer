@@ -73,7 +73,9 @@ it was replaced by this one.
    centre must lie on the playing surface or within that much of it: a ball against a cushion has its centre
    a few pixels either side of the nose, while a hand, the chalk or the cue resting on a cushion or the rail
    is further out. In the margin outside the playing surface at a pocket, a candidate needs to darken
-   the background or have stronger colour contrast. This helps reject reflections on the exposed pocket edge.
+   the background or have stronger colour contrast. A candidate entirely within a pocket circle also
+   needs an area equivalent to a circle at least 2.4 % of the playing width in diameter. This rejects
+   small reflections that appear or disappear inside a pocket while keeping the usual size range at its rim.
 
    Balls are the patches of such pixels as wide as a ball (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the
    cloth's width), round or oval and mostly filled. `--straighten` stretches the picture towards its edges,
