@@ -1,7 +1,9 @@
 import logging
 import time
 
+import cv2
 import numpy as np
+import pytest
 from feed import Feed
 
 
@@ -50,12 +52,15 @@ def test_feed_applies_transform_and_compression():
 class FlakySource:
     """Gives a few frames, then stops, like a camera that gets unplugged."""
 
-    def __init__(self, frames: int) -> None:
+    def __init__(self, frames: int, failure: Exception | None = None) -> None:
         self.left = frames
+        self.failure = failure
 
     def read(self):
         time.sleep(0.001)
         if self.left == 0:
+            if self.failure is not None:
+                raise self.failure
             return None
         self.left -= 1
         return solid(7)
@@ -64,14 +69,15 @@ class FlakySource:
         pass
 
 
-def test_feed_reconnects_after_losing_the_source():
+@pytest.mark.parametrize("failure", [None, cv2.error("camera unplugged")])
+def test_feed_reconnects_after_losing_the_source(failure):
     opened = []
 
     def open_source():
         opened.append(1)
         if len(opened) == 2:
             raise OSError("camera gone")
-        return FlakySource(3)
+        return FlakySource(3, failure)
 
     feed = Feed("t", open_source, delay=1.0, retry_seconds=0.01)
     feed.start()

@@ -7,7 +7,9 @@ lets us develop and test without the table camera.
 
 from __future__ import annotations
 
+import logging
 import math
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -21,6 +23,7 @@ Clock = Callable[[], float]
 Sleep = Callable[[float], None]
 
 TEST_PATTERN = "test"
+log = logging.getLogger(__name__)
 
 
 class Source(Protocol):
@@ -52,18 +55,55 @@ class CameraSource:
     """A live camera (device index) or a stream URL, for example a phone running an IP camera app."""
 
     def __init__(self, target: int | str, width: int, height: int, fps: int):
-        self._cap = cv2.VideoCapture(target)
-        if isinstance(target, int):
-            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-            self._cap.set(cv2.CAP_PROP_FPS, fps)
-        if not self._cap.isOpened():
-            self._cap.release()
-            raise OSError(f"cannot open camera {target!r}")
+        self._first_frame: Frame | None = None
+        if sys.platform != "win32" or not isinstance(target, int):
+            self._cap = self._open_capture(target, width, height, fps)
+            return
+
+        failures = []
+        for backend, name in ((cv2.CAP_MSMF, "Media Foundation"), (cv2.CAP_DSHOW, "DirectShow")):
+            try:
+                cap = self._open_capture(target, width, height, fps, backend)
+                try:
+                    ok, frame = cap.read()
+                    if not ok or frame is None or frame.size == 0:
+                        raise OSError("opened, but no frames")
+                except (OSError, cv2.error):
+                    cap.release()
+                    raise
+            except (OSError, cv2.error) as error:
+                failures.append(f"{name}: {error}")
+                continue
+            if failures:
+                log.warning("camera %s: %s", target, "; ".join(failures))
+            log.info("camera %s: receiving frames through %s", target, name)
+            self._cap, self._first_frame = cap, frame
+            return
+        raise OSError(f"camera {target}: {'; '.join(failures)}")
+
+    @staticmethod
+    def _open_capture(
+        target: int | str, width: int, height: int, fps: int, backend: int = cv2.CAP_ANY
+    ) -> cv2.VideoCapture:
+        cap = cv2.VideoCapture(target, backend)
+        try:
+            if not cap.isOpened():
+                raise OSError(f"cannot open camera {target!r}")
+            if isinstance(target, int):
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+                cap.set(cv2.CAP_PROP_FPS, fps)
+        except (OSError, cv2.error):
+            cap.release()
+            raise
+        return cap
 
     def read(self) -> Frame | None:
+        if self._first_frame is not None:
+            frame, self._first_frame = self._first_frame, None
+            return frame
         ok, frame = self._cap.read()
-        return frame if ok else None
+        return frame if ok and frame is not None and frame.size else None
 
     def close(self) -> None:
         self._cap.release()

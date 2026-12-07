@@ -1,6 +1,11 @@
+import logging
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import cv2
 import numpy as np
 import pytest
+import sources
 from sources import FileSource, Pacer, TestPatternSource, open_source
 
 
@@ -101,3 +106,31 @@ def test_open_source_picks_the_kind(clip):
 def test_open_source_rejects_unknown_value(tmp_path):
     with pytest.raises(OSError):
         open_source(str(tmp_path / "missing.mp4"))
+
+
+@pytest.mark.parametrize("failure", [None, cv2.error("camera read failed")])
+def test_windows_camera_falls_back_to_directshow(monkeypatch, caplog, failure):
+    frame = np.ones((4, 8, 3), np.uint8)
+    msmf, directshow = Mock(), Mock()
+    msmf.read.return_value = (False, None)
+    msmf.read.side_effect = failure
+    directshow.read.return_value = (True, frame)
+
+    def open_capture(index, backend):
+        assert index == 0
+        if backend == cv2.CAP_MSMF:
+            return msmf
+        assert backend == cv2.CAP_DSHOW
+        msmf.release.assert_called_once()
+        return directshow
+
+    monkeypatch.setattr(sources, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cv2, "VideoCapture", open_capture)
+    with caplog.at_level(logging.INFO):
+        camera = open_source("0")
+    assert "Media Foundation" in caplog.text
+    assert "receiving frames through DirectShow" in caplog.text
+    assert camera.read() is frame
+    directshow.read.assert_called_once()
+    camera.close()
+    directshow.release.assert_called_once()
