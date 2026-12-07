@@ -16,6 +16,7 @@
     <button type="button" data-action="virtual">Virtual table</button>
     <button type="button" data-action="inset">Live inset</button>
     <button type="button" data-action="replay-shot">Replay last shot</button>
+    <button type="button" data-action="saved-replays" aria-haspopup="dialog">Saved replays</button>
     <button type="button" data-action="skip">Skip</button>
     <span class="window-buttons">
       <button type="button" data-action="minimise">Minimise</button>
@@ -23,6 +24,14 @@
     </span>
     <p class="note" role="status"></p>
   </nav>
+  <dialog id="saved-replays" aria-labelledby="saved-replays-title">
+    <form method="dialog">
+      <h2 id="saved-replays-title">Saved replays</h2>
+      <button type="submit" autofocus>Close</button>
+    </form>
+    <p role="status"></p>
+    <ul></ul>
+  </dialog>
   <main id="screen">
     <div id="left">
       <section class="panel" id="main">

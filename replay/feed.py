@@ -58,6 +58,7 @@ class Feed:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._live: Frame | None = None
+        self._disconnected_at: float | None = None
         self._cache: tuple[object, Frame] | None = None  # last decoded delayed frame
         self._count_start: float | None = None  # for reporting the real frame rate once per connection
         self._count = 0
@@ -115,6 +116,14 @@ class Feed:
         with self._lock:
             return self._buffer.buffered_seconds(now)
 
+    def clip_frames(self, start: float, end: float) -> list[tuple[float, Frame | bytes]]:
+        """Snapshot buffered frames before the feed can discard them."""
+        with self._lock:
+            disconnected = self._disconnected_at
+            if self._history is None or (disconnected is not None and start >= disconnected):
+                return []
+            return self._history.between(start, end)
+
     def add_frame(self, frame: Frame) -> None:
         """Store one frame from the source. Called by the reader thread; public so it can be tested."""
         frame = self._transform(frame)
@@ -124,7 +133,8 @@ class Feed:
             self._buffer.push(now, item)
             if self._history is not None:
                 self._history.push(now, item)
-        self._live = frame
+            self._live = frame
+            self._disconnected_at = None
         self._report_rate(frame, now)
         if self._on_frame is not None:
             try:
@@ -188,7 +198,10 @@ class Feed:
             self._stop.wait(self._retry)
 
     def _lost(self, message: str) -> None:
-        self._live = None
+        with self._lock:
+            if self._live is not None:
+                self._disconnected_at = self._clock()
+                self._live = None
         if message != self.error:
             log.warning("%s", message)
         self.error = message

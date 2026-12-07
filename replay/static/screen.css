@@ -245,6 +245,36 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 
 #controls .note:empty { display: none; }
 
+#saved-replays {
+  width: min(32rem, 90vw);
+  max-height: 80vh;
+  padding: 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  color: var(--text-strong);
+  font-size: 1rem;
+}
+
+#saved-replays::backdrop { background: rgb(0 0 0 / 0.65); }
+#saved-replays form { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#saved-replays h2 { margin: 0; font-size: 1.25rem; }
+#saved-replays p:empty, #saved-replays ul:empty { display: none; }
+#saved-replays ul { list-style: none; margin: 0.8rem 0 0; padding: 0; }
+#saved-replays li + li { margin-top: 0.4rem; }
+#saved-replays li button { width: 100%; text-align: left; }
+#saved-replays button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.4rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+#saved-replays button:hover:not(:disabled), #saved-replays button:focus-visible {
+  background: rgb(255 255 255 / 0.12);
+}
+
 /* --- The strip under the table: what the table is doing (decision record 0003, points 1, 3 and 4). One slim
    row, so the table picture stays as big as possible: the players and the game, and a QR code for the remote. */
 #strip {

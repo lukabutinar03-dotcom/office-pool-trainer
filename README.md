@@ -156,7 +156,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--lens-centre x,y`, `--lens-focal`, `--tilt` | With `--straighten`: the table lens, measured already; see [docs/camera.md](docs/camera.md) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
 | `--host`, `--port` | Where the web app listens (default `127.0.0.1:8000`, this PC only; `--host 0.0.0.0` lets phones in) |
-| `--data` | Folder for the database of players and games (default `data` next to the app) |
+| `--data` | Folder for players, games and saved replays (default `data` next to the app) |
 | `--remote-url` | The address in the QR code, if the one the app finds by itself is wrong |
 | `--sounds` | Folder of sound files of your own, such as `foul.mp3` (default `sounds` in `--data`) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
@@ -165,6 +165,10 @@ The controls bar along the top of the screen has shot replays, fixed delay, live
 corner, *Minimise* and *Close*. Keys on the screen: `a`
 live with shot replays (the default), `d` fixed delay, `l` live only, `v` virtual table, `r` replay the last
 shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
+
+Open **Saved replays** on the table screen to play an earlier shot. Every detected shot is saved
+automatically, with the stroke camera when available. The list shows the newest shots first and survives
+restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 
 The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
 takes it for: big enough to read, with the pool balls' numbers and stripes. The balls of the set it did not

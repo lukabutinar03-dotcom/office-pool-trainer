@@ -156,6 +156,14 @@ def test_feed_keeps_history_for_shot_replays():
     assert Feed("t", lambda: None, delay=1.0).item_at(0.0) is None  # no history kept
 
 
+def test_clip_ignores_expired_frames_when_the_source_stops_delivering():
+    clock = Clock()
+    feed = Feed("stroke", lambda: None, delay=1, history=10, clock=clock)
+    feed.add_frame(solid(7))
+    clock.now = 12
+    assert feed.clip_frames(11, clock.now) == []
+
+
 def test_feed_shows_every_frame_to_its_watcher_and_survives_its_errors(caplog):
     clock = Clock()
     seen = []
