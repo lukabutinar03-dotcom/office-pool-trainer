@@ -263,24 +263,32 @@ def test_trails_go_only_on_replayed_pictures_of_the_moment_they_show():
     assert finish(next_item()) == (b"live", None)
 
 
-def test_shot_stream_sends_the_replayed_moment_of_each_camera(feeds):
-    table, stroke = feeds
+@pytest.mark.parametrize(("name", "trails"), [("table", True), ("table", False), ("stroke", True)])
+def test_shot_stream_resumes_live_frames_when_replay_ends(feeds, name, trails):
+    feed = next(feed for feed in feeds if feed.name == name)
     clock = Clock()
-    shots = ShotReplay(clock=clock)
-    table.live = as_jpeg(np.full((8, 8, 3), 200, np.uint8))
-    table.history = {9.0: as_jpeg(np.full((8, 8, 3), 50, np.uint8))}
-    shots.add(Shot(10.0, 12.0), now=13.5)  # the clip starts at 9.0
+    shots = ShotReplay(clock=clock, trails=trails)
+    replay_start = as_jpeg(np.full((8, 8, 3), 50, np.uint8))
+    replay_end = as_jpeg(np.full((8, 8, 3), 60, np.uint8))
+    live = as_jpeg(np.full((8, 8, 3), 200, np.uint8))
+    next_live = as_jpeg(np.full((8, 8, 3), 210, np.uint8))
+    feed.live = live
+    clip = shots.add(Shot(10.0, 12.0), now=13.5)
+    feed.history = {clip.start: replay_start, clip.end: replay_end}
     clock.now = 13.5
-    app = create_app(table, stroke, clock=clock, shots=shots)
+    app = create_app(*feeds, clock=clock, shots=shots)
     route = next(r for r in app.routes if getattr(r, "path", "") == "/stream/{name}/{view}")
-    response = route.endpoint("table", "shot")
+    stream = route.endpoint(name, "shot").body_iterator
 
-    async def first_frame():
-        return await anext(response.body_iterator)
+    async def frames():
+        assert await anext(stream) == mjpeg_part(replay_start)
+        clock.now += clip.duration
+        assert shots.status(clock.now)["replay"] is None
+        assert await anext(stream) == mjpeg_part(live)
+        feed.live = next_live
+        assert await anext(stream) == mjpeg_part(next_live)
 
-    part = asyncio.run(first_frame())
-    jpeg = part.split(b"\r\n\r\n", 1)[1][:-2]
-    assert abs(int(decode(jpeg).mean()) - 50) <= 2  # the frame from 9.0, not live
+    asyncio.run(asyncio.wait_for(frames(), timeout=2))
 
 
 @pytest.mark.parametrize(
