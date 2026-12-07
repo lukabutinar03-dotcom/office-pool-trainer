@@ -254,6 +254,12 @@ def find_balls(
             and area >= s.roundness * bw * bh
         )
 
+    def pocket_size_ok(x: int, y: int, mask: np.ndarray, width: float) -> bool:
+        if width >= pocket_min or table.pocket_area is None:
+            return True
+        ys, xs = np.nonzero(mask)
+        return not table.pocket_area[y + ys, x + xs].all()
+
     # Each blob's pixels (a mask over its box) and box, then the balls among them.
     blobs = []
     for i in range(1, count):
@@ -270,17 +276,11 @@ def find_balls(
             change = np.median(current - table.empty_lab[rows, columns], axis=(0, 1))
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
-        rows, columns = slice(by, by + bh), slice(bx, bx + bw)
-        mask = labels[rows, columns] == i
+        mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
         width = np.sqrt(4 * area / np.pi)
-        if (
-            width < pocket_min
-            and table.pocket_area is not None
-            and table.pocket_area[y, x]
-            and table.pocket_area[rows, columns][mask].all()
-        ):
+        ok = ball_like(bw, bh, area)
+        if ok and not pocket_size_ok(bx, by, mask, width):
             continue
-        mask = mask.astype(np.uint8)
         parts = []
         if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
             parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
@@ -288,16 +288,20 @@ def find_balls(
                 ball_like(*cv2.boundingRect(part)[2:], int(part.sum())) for part in parts
             ):
                 parts = []
-        blobs.append((bx, by, mask, width, ball_like(bw, bh, area), parts))
+        blobs.append((bx, by, mask, width, ok, parts))
     single = [width for _, _, _, width, ok, parts in blobs if ok and not parts]
     usual = float(np.median(single)) if single else ball_width
     balls, others = [], []
     for bx, by, mask, _, ok, parts in blobs:
-        if parts and (
-            not usual or all(abs(np.sqrt(4 * int(p.sum()) / np.pi) / usual - 1) <= SPLIT_PIECE for p in parts)
-        ):
-            balls.extend((bx - 1, by - 1, part) for part in parts)
-            continue
+        if parts:
+            kept_parts = []
+            for part in parts:
+                width = np.sqrt(4 * int(part.sum()) / np.pi)
+                if pocket_size_ok(bx - 1, by - 1, part, width):
+                    kept_parts.append((part, width))
+            if not usual or all(abs(width / usual - 1) <= SPLIT_PIECE for _, width in kept_parts):
+                balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
+                continue
         if ok:
             balls.append((bx, by, mask))
         elif max(mask.shape) <= STREAK_LONGEST * largest:
