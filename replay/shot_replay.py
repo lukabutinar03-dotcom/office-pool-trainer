@@ -60,6 +60,7 @@ def clip_for(shot: Shot, number: int, settings: ClipSettings, oldest: float | No
 class Playback:
     clip: Clip
     started: float  # when playing started, on the same clock
+    cue_tracks: frozenset[int] = frozenset()
 
     def position(self, now: float) -> float:
         """Seconds into the clip, held at the end once it has played."""
@@ -111,8 +112,6 @@ class ShotReplay:
     def on_frame(self, t: float, frame: Frame) -> None:
         """Called by the table feed with every frame and its time."""
         shot = self.detector.update(t, frame)
-        if shot is not None:
-            self.add(shot, t)
         cue = None
         try:
             cue = self._tracks.add(t, self.detector.found)
@@ -121,6 +120,12 @@ class ShotReplay:
                 log.exception("ball tracks failed")
             self._tracking_failed = True
         self._observation = TableObservation(t, frame, self.detector.found, self.detector.table.area, cue)
+        if shot is not None:
+            self.add(shot, t)
+
+    def _playback_for(self, clip: Clip, now: float) -> Playback:
+        cue_tracks = self.trails.cue_tracks(clip.end) if self.trails is not None else frozenset()
+        return Playback(clip, now, cue_tracks)
 
     def table_observation(self, frame: Frame, now: float) -> TableObservation | None:
         """Return frame, detections and identity together, even if the feed is a frame ahead."""
@@ -142,7 +147,7 @@ class ShotReplay:
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
             if playing is None:
-                self._playback = Playback(clip, now)
+                self._playback = self._playback_for(clip, now)
         if playing is None:
             log.info(
                 "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
@@ -166,7 +171,7 @@ class ShotReplay:
         with self._lock:
             if self._last is None:
                 return False
-            self._playback = Playback(self._last, self._clock())
+            self._playback = self._playback_for(self._last, self._clock())
             return True
 
     def skip(self) -> bool:
@@ -196,8 +201,10 @@ class ShotReplay:
         if moment is None or self.trails is None:
             return item
         playback = self._playback
-        whole = playback.clip.end if playback is not None and playback.clip.start == moment[0] else None
-        paths = self.trails.paths(*moment, whole=whole)
+        if playback is not None and playback.clip.start == moment[0]:
+            paths = self.trails.paths(*moment, whole=playback.clip.end, cue_tracks=playback.cue_tracks)
+        else:
+            paths = self.trails.paths(*moment)
         return self.trails.draw(decode(item), paths) if paths else item
 
     def status(self, now: float) -> dict:

@@ -131,12 +131,13 @@ to half a second (under an arm, two balls touching) carries on with its track. O
 new track. A ball gets a trail once it has rolled a ball's width, so balls that stay put and the jitter of
 finding them get none.
 
-The live app identifies the cue ball when the same track is clearly the whitest ball for three consecutive
-frames. After that, motion carries more weight than colour for that track. A brief occlusion hides the cue
-label on the virtual table while the tracker waits for a convincing match. If the track is lost after
-half a second, the cue stays unknown until a new track has enough evidence. Balls seen alongside the
-confirmed cue are excluded from becoming the cue while their tracks persist. The virtual table and the
-white replay trail use the same identity, including when a previously identified cue darkens near a pocket.
+The live app labels the cue ball when the same track is clearly the whitest ball for three consecutive
+frames. A tentative label can move to another track after three frames of much stronger evidence.
+Motion carries more weight than colour for the labeled track. During a brief occlusion or ambiguous match,
+the cue label is hidden while the tracker waits for a convincing match. If the track is lost after half a
+second, the cue stays unknown until a new track has enough evidence. Balls seen alongside a confirmed cue
+are excluded from becoming the cue while their tracks persist. The virtual table and replay use the same
+identity. Replay trail colours are fixed when playback begins.
 
 The trails are drawn only on the table camera's pictures of the replay itself: not on the stroke camera, and
 not on the live picture shown when a shot's pictures are no longer kept. That costs about 20 ms per 1080p frame
