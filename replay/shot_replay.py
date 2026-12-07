@@ -204,15 +204,14 @@ class ShotReplay:
             return playing
 
     def frame_time(self, now: float) -> float | None:
-        """The moment of the buffered pictures to show now, or None when nothing was replayed (or after
-        Skip). After a clip has played, its last moment is held until the screen goes back to live."""
+        """The moment of the buffered pictures to show, or None outside an active buffered replay."""
         moment = self.moment(now)
         return None if moment is None else moment[1]
 
     def moment(self, now: float) -> tuple[float, float] | None:
         """The start of the clip being shown and the moment of it to show now, or None (see `frame_time`)."""
         playback = self._playback
-        if playback is None or playback.saved is not None:
+        if playback is None or playback.saved is not None or not playback.playing(now):
             return None
         return playback.clip.start, playback.clip.start + playback.position(now)
 

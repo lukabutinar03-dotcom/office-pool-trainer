@@ -34,7 +34,7 @@ def test_replays_of_very_long_shots_start_in_memory():
     assert clip.start == 1.5  # 20 s back from 20.5 s, plus a second, and not -1 s
 
 
-def test_shot_plays_once_at_normal_speed_then_holds_its_end():
+def test_shot_plays_once_at_normal_speed_then_returns_to_live():
     clock = Clock()
     shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=10.0), clock=clock)
     assert shots.frame_time(0.0) is None and shots.status(0.0)["replay"] is None
@@ -49,8 +49,9 @@ def test_shot_plays_once_at_normal_speed_then_holds_its_end():
         "moving_balls": 0,
         "replay": {"shot": 1, "position": 2.0, "duration": 4.5},
     }
-    assert shots.status(19.0)["replay"] is None  # played
-    assert shots.frame_time(30.0) == 13.5  # the last moment, until the screen is back on live
+    assert shots.frame_time(18.9) == pytest.approx(13.4)
+    assert shots.status(19.0)["replay"] is None
+    assert shots.frame_time(19.0) is None
 
 
 def test_a_shot_found_during_a_replay_does_not_cut_it_off():
