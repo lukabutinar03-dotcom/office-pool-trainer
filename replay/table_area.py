@@ -144,7 +144,6 @@ class TableArea:
         self.search: np.ndarray | None = None
         self.empty_lab: np.ndarray | None = None
         self.empty_lightness = 0.0  # the median CIELAB lightness of `empty_lab` on `search`
-        self._empty_around: dict[float, np.ndarray] = {}
         w, h = self.size
         self.mask = np.zeros((h, w), np.uint8)
         cv2.drawContours(self.mask, [self.outline], -1, 255, -1)
@@ -169,13 +168,6 @@ class TableArea:
         """The table as it looks in one picture: the largest patch of cloth. None when there is no cloth."""
         outline = largest_patch(cloth_mask(hsv, s))
         return None if outline is None else cls(outline, (hsv.shape[1], hsv.shape[0]))
-
-    def empty_around(self, surround: float) -> np.ndarray:
-        """`light_around` the empty table's picture, worked out once for each `surround`."""
-        if surround not in self._empty_around:
-            assert self.empty_lab is not None
-            self._empty_around[surround] = light_around(self.empty_lab.astype(np.uint8), surround)
-        return self._empty_around[surround]
 
     def fits(self, picture: np.ndarray) -> bool:
         return (picture.shape[1], picture.shape[0]) == self.size
@@ -207,18 +199,6 @@ class TableArea:
             None if cloth is None else np.array(cloth, np.float32),
             empty,
         )
-
-
-def light_around(lab: np.ndarray, surround: float) -> np.ndarray:
-    """The typical colour around each pixel of a CIELAB picture (uint8): the median of a square `surround`
-    of its width wide, several balls wide, so balls don't count. It is taken on a picture a quarter the size
-    (the light changes only slowly across the table, and a median over a big square costs a lot) and scaled
-    back up, as float32."""
-    h, w = lab.shape[:2]
-    tiny = cv2.resize(lab, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
-    size = max(3, round(surround * tiny.shape[1]) // 2 * 2 + 1)  # odd, as medianBlur needs
-    blurred = cv2.medianBlur(tiny, size)
-    return cv2.resize(blurred, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
 
 
 def without_balls(empty: np.ndarray, surface: np.ndarray, s: ShotSettings) -> tuple[np.ndarray, int]:

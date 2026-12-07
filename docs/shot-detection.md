@@ -56,8 +56,8 @@ it was replaced by this one.
    `find_shots.py` learns it from the first 10 seconds of the clip, or from `--empty` or `--table`.
 3. **Balls** are what **differs from the empty table** (#55): every pixel is compared with the empty
    table's picture at the same spot, and those at least `--ball-differ` (30, a CIELAB distance) from it are
-   marked as candidates. Before comparing, the finder adjusts the empty picture using the change in median
-   colour around each pixel. This compensates for gradual changes across the table from daylight and camera
+   marked as candidates. The finder subtracts the median colour difference in each pixel's neighbourhood
+   before applying that threshold. This compensates for gradual changes across the table from daylight and camera
    exposure. The empty picture also captures the cushions, the line under their noses and the pockets, so
    the finder can search those areas too.
 
