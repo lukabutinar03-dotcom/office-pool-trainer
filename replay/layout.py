@@ -19,6 +19,8 @@ answer is small and the screen can scale it to fit. Colours are measured on the 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import cv2
 import numpy as np
 from frames import Frame
@@ -41,6 +43,13 @@ WHITE_SCALE = 0.5  # ... this much difference in the white share
 # A ball further than this (in those units) from every ball of the set is not told: a colour difference of
 # 40, where the closest two of a set (pool's blue 2 and purple 4) are 24 apart and a pink is 49 from pool's 7.
 FARTHEST = 0.8
+
+
+@dataclass(frozen=True)
+class CueIdentity:
+    """The index of the tracked cue in this frame, or None when it is unknown or hidden."""
+
+    index: int | None
 
 
 def hex_colour(bgr: np.ndarray) -> str:
@@ -84,7 +93,12 @@ def pattern(ball: BallType) -> str:
 
 
 def tell_balls(
-    colours: np.ndarray, whites: np.ndarray, kind: GameKind, core_whites: np.ndarray | None = None
+    colours: np.ndarray,
+    whites: np.ndarray,
+    kind: GameKind,
+    core_whites: np.ndarray | None = None,
+    *,
+    cue: CueIdentity | None = None,
 ) -> tuple[list[BallType | None], list[str]]:
     """Which ball of `kind`'s set each ball found is (None when none is near enough), and the names of the
     balls of the set left over, one name per ball (so snooker's reds can be there several times)."""
@@ -98,7 +112,7 @@ def tell_balls(
         np.abs(whites[:, None] - np.array([WHITE_SHARE[pattern(t)] for t in types])[None, :]) / WHITE_SCALE
     )
     costs = colour_gap + white_gap
-    if core_whites is not None:
+    if core_whites is not None and cue is None:
         # The outer pixels of a cue ball may pick up the colour of the cloth or cushion. A
         # predominantly white centre is independent evidence, while stripes still compete on colour.
         cue_column = np.array([ball.cue for ball in types])
@@ -107,6 +121,13 @@ def tell_balls(
         costs[:, cue_column] = np.minimum(costs[:, cue_column], cue_cost[:, None])
     left = [t.count for t in types]
     told: list[BallType | None] = [None] * len(colours)
+    if cue is not None:
+        for j, ball in enumerate(types):
+            if ball.cue:
+                costs[:, j] = np.inf
+                if cue.index is not None:
+                    told[cue.index] = ball
+                    left[j] -= 1
     for i, j in zip(*np.unravel_index(np.argsort(costs, axis=None), costs.shape), strict=True):
         if costs[i, j] > FARTHEST:
             break
@@ -127,7 +148,7 @@ def cloth_layout(small: Frame, table: TableArea) -> dict:
 
 
 def ball_layout(
-    frame: Frame, balls: Balls, small_width: int, kind: GameKind | None
+    frame: Frame, balls: Balls, small_width: int, kind: GameKind | None, *, cue: CueIdentity | None = None
 ) -> tuple[list[dict], list[str]]:
     """Each ball found, with its measured colour and, given a kind of game, which ball it is; and the balls of
     that kind's set not found."""
@@ -139,7 +160,9 @@ def ball_layout(
     whites = np.array([white for _, white, _ in measured])
     core_whites = np.array([core for _, _, core in measured])
     told, missing = (
-        tell_balls(colours, whites, kind, core_whites) if kind is not None else ([None] * len(balls), [])
+        tell_balls(colours, whites, kind, core_whites, cue=cue)
+        if kind is not None
+        else ([None] * len(balls), [])
     )
     found = []
     for (x, y), colour, white, ball in zip(balls.centres, colours, whites, told, strict=True):
@@ -168,7 +191,13 @@ def kind_layout(kind: GameKind) -> dict:
 
 
 def table_layout(
-    frame: Frame, s: ShotSettings, kind: GameKind | None = None, table: TableArea | None = None
+    frame: Frame,
+    s: ShotSettings,
+    kind: GameKind | None = None,
+    table: TableArea | None = None,
+    *,
+    detections: Balls | None = None,
+    cue: CueIdentity | None = None,
 ) -> dict:
     """The cloth and the balls found in `frame`, as JSON for the screen.
 
@@ -183,8 +212,10 @@ def table_layout(
     locked = table is not None and table.fits(small)
     if not locked:
         table = TableArea.of_frame(cv2.cvtColor(small, cv2.COLOR_BGR2HSV), s)
-    balls = find_balls(small, s, table) if table is not None else Balls(np.zeros((0, 2)), 0.0)
-    found, missing = ball_layout(frame, balls, small.shape[1], kind)
+    balls = detections
+    if balls is None:
+        balls = find_balls(small, s, table) if table is not None else Balls(np.zeros((0, 2)), 0.0)
+    found, missing = ball_layout(frame, balls, small.shape[1], kind, cue=cue)
     layout = {
         "picture": [small.shape[1], small.shape[0]],
         "locked": locked,

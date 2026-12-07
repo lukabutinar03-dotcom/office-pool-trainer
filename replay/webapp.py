@@ -36,7 +36,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg, decode
 from game_kinds import GAME_KINDS
 from games import Table
-from layout import table_layout
+from layout import CueIdentity, table_layout
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from store import Store
@@ -274,7 +274,19 @@ def create_app(
             return {"connected": False}
         kind = GAME_KINDS.get(games.kind())  # None for a game of a kind no longer known: balls not told
         detector = shots.detector
-        return {"connected": True, **table_layout(frame, detector.settings, kind, detector.table.area)}
+        observation = shots.table_observation(frame, clock())
+        if observation is None:
+            layout = table_layout(frame, detector.settings, kind, detector.table.area, cue=CueIdentity(None))
+        else:
+            layout = table_layout(
+                observation.frame,
+                detector.settings,
+                kind,
+                observation.table,
+                detections=observation.balls,
+                cue=CueIdentity(observation.cue),
+            )
+        return {"connected": True, **layout}
 
     @app.get("/api/table")
     async def table_view(after: int | None = None, settings: int | None = None) -> dict:

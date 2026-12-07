@@ -19,8 +19,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from frames import Frame, decode
-from shots import Shot, ShotDetector
-from trails import Trails
+from shots import MAX_FRAME_GAP, Balls, Shot, ShotDetector
+from table_area import TableArea
+from trails import LOST, Trails
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +69,15 @@ class Playback:
         return now - self.started < self.clip.duration
 
 
+@dataclass(frozen=True)
+class TableObservation:
+    time: float
+    frame: Frame
+    balls: Balls
+    table: TableArea | None
+    cue: int | None
+
+
 class ShotReplay:
     """Detects shots on the table feed and plays each one back once."""
 
@@ -83,8 +93,10 @@ class ShotReplay:
         self.clip_settings = clip or ClipSettings()
         self._clock = clock
         self._history = history  # seconds of pictures the feeds keep, None for no limit
-        self.trails = Trails(keep=history) if trails else None
-        self._trails_failed = False
+        self._tracks = Trails(keep=history if trails else 2 * LOST, track_cue=True)
+        self.trails = self._tracks if trails else None
+        self._observation: TableObservation | None = None
+        self._tracking_failed = False
         self._lock = threading.Lock()
         self._shots = 0
         self._last: Clip | None = None
@@ -101,13 +113,24 @@ class ShotReplay:
         shot = self.detector.update(t, frame)
         if shot is not None:
             self.add(shot, t)
-        if self.trails is not None:
-            try:
-                self.trails.add(t, self.detector.found)
-            except Exception:  # the trails are extra: the shots go on without them
-                if not self._trails_failed:
-                    log.exception("ball trails failed")
-                self._trails_failed = True
+        cue = None
+        try:
+            cue = self._tracks.add(t, self.detector.found)
+        except Exception:  # tracking identities must not stop shot detection
+            if not self._tracking_failed:
+                log.exception("ball tracks failed")
+            self._tracking_failed = True
+        self._observation = TableObservation(t, frame, self.detector.found, self.detector.table.area, cue)
+
+    def table_observation(self, frame: Frame, now: float) -> TableObservation | None:
+        """Return frame, detections and identity together, even if the feed is a frame ahead."""
+        observation = self._observation
+        if observation is not None and (
+            observation.frame is frame
+            or (observation.frame.shape == frame.shape and 0 <= now - observation.time < MAX_FRAME_GAP)
+        ):
+            return observation
+        return None
 
     def add(self, shot: Shot, now: float) -> Clip:
         """A shot has ended: play it from `now`, unless another replay is still playing (see the module)."""

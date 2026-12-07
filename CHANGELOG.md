@@ -101,6 +101,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Keep the cue ball's identity on the virtual table and in replay trails through colour changes and brief
+  occlusions (#65).
 - Bright reflections outside the playing surface by a pocket need stronger evidence to count as balls (#60).
 - The virtual table checks the centre of a mostly white ball before assigning a striped-ball label (#61).
 - The calibrated virtual table draws a rectangular playing surface so the six pockets line up with the rails (#58).

@@ -82,15 +82,40 @@ def test_layout_shows_the_balls_found_on_the_newest_table_picture():
     from test_shots import STILL_BALLS, table
 
     feed = FakeFeed("table")
-    with TestClient(create_app(feed)) as client:
+    shots = ShotReplay()
+    with TestClient(create_app(feed, shots=shots)) as client:
         assert client.get("/api/layout").json() == {"connected": False}  # no signal
-        feed.live = as_jpeg(table(STILL_BALLS), 95)
+        frame = table(STILL_BALLS)
+        feed.live = lambda: frame
+        for i in range(3):
+            shots.on_frame(i / 30, frame)
         layout = client.get("/api/layout").json()
     assert layout["connected"] and layout["cloth"] is not None
     assert len(layout["balls"]) == 3
     assert layout["game"]["name"] == "8-ball"  # the default kind
     assert {"cue", "3"} <= {b["ball"] for b in layout["balls"]}  # white and red; the dark blue isn't told
     assert len(layout["missing"]) == 16 - 2
+
+
+def test_layout_keeps_the_cue_label_through_a_colour_change_and_camera_frame_race():
+    from test_shots import RED, WHITE, table
+
+    frame = table([(180, 160, WHITE), (330, 200, RED)])
+    feed = FakeFeed("table")
+    feed.live = lambda: frame
+    shots = ShotReplay(trails=False)
+    with TestClient(create_app(feed, shots=shots, clock=lambda: 0.10)) as client:
+        for i in range(2):
+            shots.on_frame(i / 30, frame)
+        assert all(ball["ball"] != "cue" for ball in client.get("/api/layout").json()["balls"])
+        shots.on_frame(2 / 30, frame)
+        frame = table([(184, 160, (38, 158, 200)), (330, 200, RED)])
+        # Feed.live already has the next frame, but the observation still belongs to the previous one.
+        cue = next(ball for ball in client.get("/api/layout").json()["balls"] if ball["ball"] == "cue")
+        assert cue["x"] == pytest.approx(180, abs=1)
+        shots.on_frame(3 / 30, frame)
+        cue = next(ball for ball in client.get("/api/layout").json()["balls"] if ball["ball"] == "cue")
+        assert cue["x"] == pytest.approx(184, abs=1)
 
 
 def test_layout_is_measured_on_the_raw_frame_not_the_jpeg():

@@ -7,7 +7,7 @@ from shot_replay import ClipSettings, ShotReplay
 from shots import Balls, Shot, ShotDetector, ShotSettings, find_balls
 from sources import TestPatternSource
 from test_shot_replay import FakeTime
-from test_shots import FPS, RED, STILL_BALLS, WHITE, rolling, still, stopped, table
+from test_shots import FPS, RED, STILL_BALLS, WHITE, table
 from trails import CUE_COLOUR, OTHER_COLOUR, Path, Trails, mark_cue_ball
 
 PICTURE = 520  # pixels: the width of the small picture the balls are found on
@@ -177,7 +177,10 @@ def test_trails_are_drawn_over_a_copy():
 
 def test_the_replay_shows_the_trails_on_the_table_camera():
     shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=10.0))
-    pictures = still(1) + rolling(3) + stopped(2)  # the white ball rolls from x 100 to 400 along y 200
+    object_balls = [ball for ball in STILL_BALLS if ball[2] != WHITE]
+    moving = 400 - 300 * (1 - np.linspace(0, 1, 3 * FPS + 1)[1:]) ** 2
+    positions = [100] * FPS + moving.tolist() + [400] * (2 * FPS)
+    pictures = [table([*object_balls, (x, 200, WHITE)]) for x in positions]
     for i, frame in enumerate(pictures):
         shots.on_frame(i / FPS, frame)
     shots.skip()  # the detector found the shot too, and its replay would play on (#39): replay a known clip
@@ -194,10 +197,50 @@ def test_the_replay_shows_the_trails_on_the_table_camera():
     assert ShotReplay(trails=False).with_trails(picture, (0.0, 4.0)) is picture
 
 
-def test_at_a_collision_each_ball_keeps_its_own_track():
+def test_live_cue_track_survives_tint_and_brief_occlusion_and_drives_replay():
+    trails = Trails(track_cue=True)
+    other = (260, 100, 0.57)
+    for i in range(3):
+        assert trails.add(i / FPS, balls((100, 200, 0.89), other)) == (0 if i == 2 else None)
+    for i in range(3, 10):
+        assert trails.add(i / FPS, balls(other, (100 + 5 * i, 200, 0.31))) == 1
+    assert trails.add(10 / FPS, balls(other)) is None
+    assert trails.add(11 / FPS, balls()) is None
+    assert trails.add(12 / FPS, balls(other, (160, 200, 0.28))) == 1
+    (path,) = trails.paths(0, 12 / FPS, whole=1)
+    assert path.cue and path.points[-1, 0] == pytest.approx(160 / PICTURE)
+
+
+def test_lost_cue_stays_unknown_until_a_clear_candidate_is_seen_repeatedly():
+    trails = Trails(track_cue=True)
+    bright_object = (250, 150, 0.70)
+    for i in range(3):
+        trails.add(i / FPS, balls((100, 200, 0.96), bright_object))
+    for i in range(3, 32):
+        assert trails.add(i / FPS, balls(bright_object)) is None
+    for i in range(32, 35):
+        assert trails.add(i / FPS, balls(bright_object, (400, 180, 0.85))) == (1 if i == 34 else None)
+
+
+def test_two_equally_white_balls_do_not_seed_a_cue_track():
+    trails = Trails(track_cue=True)
+    for i in range(6):
+        assert trails.add(i / FPS, balls((100, 200, 0.79), (250, 150, 0.83))) is None
+
+
+def test_hidden_cue_does_not_jump_to_one_of_two_equally_plausible_balls():
+    trails = Trails(track_cue=True)
+    for i in range(3):
+        trails.add(i / FPS, balls((100, 200, 0.89)))
+    assert trails.add(3 / FPS, balls()) is None
+    assert trails.add(4 / FPS, balls((85, 200, 0.74), (115, 200, 0.74))) is None
+
+
+@pytest.mark.parametrize("track_cue", [False, True])
+def test_at_a_collision_each_ball_keeps_its_own_track(track_cue):
     # A stun shot: the cue ball runs into the red and stops on the spot next to it; the red rolls on. While
     # they touch, neither is found.
-    trails = Trails()
+    trails = Trails(track_cue=track_cue)
     frames = [balls((100 + 18 * i, 200, 0.85), (300, 200, 0.15)) for i in range(10)]
     frames.append(balls())
     frames += [balls((288, 200, 0.85), (300 + 18 * (i - 10), 200, 0.15)) for i in range(11, 21)]
