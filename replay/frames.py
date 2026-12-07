@@ -41,6 +41,46 @@ LENS_SIZE = (1920, 1080)
 _MAX_ANGLE = np.radians(65)
 
 
+def _view_coordinates(px, py, cx, cy, f, strength, cos_t, sin_t, limit):
+    # The lens measures angle along a ray. Rotate the ray before projecting into the view.
+    dx, dy = px - cx, py - cy
+    radius = np.hypot(dx, dy)
+    scale = np.sinc(radius / (f * np.pi)) / f
+    vx, vy, vz = dx * scale, dy * scale, np.cos(radius / f)
+    vy, vz = vy * cos_t + vz * sin_t, vz * cos_t - vy * sin_t
+    theta = np.arccos(np.clip(vz, -1, 1))
+    r = np.hypot(vx, vy)
+    out = f * np.tan(strength * np.minimum(theta, limit)) / strength
+    return out * vx / np.where(r > 0, r, 1), out * vy / np.where(r > 0, r, 1), theta
+
+
+def _straighten_geometry(size, region, strength, focal, tilt, centre):
+    width, height = size
+    f = focal * width / LENS_SIZE[0]
+    cx, cy = centre[0] * width / LENS_SIZE[0], centre[1] * height / LENS_SIZE[1]
+    x, y, w, h = region if region is not None else (0, 0, width, height)
+    cos_t, sin_t = np.cos(np.radians(tilt)), -np.sin(np.radians(tilt))
+
+    def edge(px, py):
+        return _view_coordinates(px, py, cx, cy, f, strength, cos_t, sin_t, _MAX_ANGLE)
+
+    left, right = edge(x, cy)[0], edge(x + w - 1, cy)[0]
+    top, bottom = edge(cx, y)[1], edge(cx, y + h - 1)[1]
+    return f, cx, cy, cos_t, sin_t, left, right, top, bottom
+
+
+def straightened_points(size, region, strength, focal, tilt, centre, x, y):
+    """Project original pixel centres into the unrotated output of `straighten_maps`.
+
+    X and Y may be arrays. Directions behind the view are mapped outside the picture.
+    """
+    f, cx, cy, cos_t, sin_t, left, _, top, _ = _straighten_geometry(
+        size, region, strength, focal, tilt, centre
+    )
+    vx, vy, theta = _view_coordinates(x, y, cx, cy, f, strength, cos_t, sin_t, np.pi / 2)
+    return np.where(theta < np.pi / 2, vx - left, -1e5), np.where(theta < np.pi / 2, vy - top, -1e5)
+
+
 def straighten_maps(
     size: tuple[int, int],
     region: tuple[int, int, int, int] | None = None,
@@ -60,27 +100,9 @@ def straighten_maps(
     """
     if not 0 < strength <= 1:
         raise ValueError(f"straighten strength must be more than 0 and at most 1, got {strength}")
-    width, height = size
-    f = focal * width / LENS_SIZE[0]
-    cx, cy = centre[0] * width / LENS_SIZE[0], centre[1] * height / LENS_SIZE[1]
-    x, y, w, h = region if region is not None else (0, 0, width, height)
-    cos_t, sin_t = np.cos(np.radians(tilt)), -np.sin(np.radians(tilt))  # + looks towards the bottom end
-
-    # Directions are (right, down, forward) unit vectors. The camera looks along `forward`; the straightened
-    # view looks along it turned by `tilt` about the right-pointing axis.
-    def to_view(px: float, py: float) -> tuple[float, float]:  # camera pixel -> straightened picture
-        dx, dy = px - cx, py - cy
-        r = np.hypot(dx, dy) or 1.0
-        theta = np.hypot(dx, dy) / f  # the lens puts angle theta at f * theta from the centre
-        vx, vy, vz = np.sin(theta) * dx / r, np.sin(theta) * dy / r, np.cos(theta)
-        vy, vz = vy * cos_t + vz * sin_t, vz * cos_t - vy * sin_t
-        theta = min(np.arccos(np.clip(vz, -1, 1)), _MAX_ANGLE)
-        r = np.hypot(vx, vy) or 1.0
-        out = f * np.tan(strength * theta) / strength
-        return float(out * vx / r), float(out * vy / r)
-
-    left, right = to_view(x, cy)[0], to_view(x + w - 1, cy)[0]
-    top, bottom = to_view(cx, y)[1], to_view(cx, y + h - 1)[1]
+    f, cx, cy, cos_t, sin_t, left, right, top, bottom = _straighten_geometry(
+        size, region, strength, focal, tilt, centre
+    )
     xs, ys = np.meshgrid(
         np.arange(round(right - left) + 1, dtype=np.float32) + np.float32(left),
         np.arange(round(bottom - top) + 1, dtype=np.float32) + np.float32(top),

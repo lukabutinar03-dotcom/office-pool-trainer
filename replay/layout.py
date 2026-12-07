@@ -19,6 +19,8 @@ answer is small and the screen can scale it to fit. Colours are measured on the 
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import cv2
 import numpy as np
 from frames import Frame
@@ -68,6 +70,13 @@ def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.nd
     distance = (xs - x) ** 2 + (ys - y) ** 2
     sample = distance <= radius**2
     pixels = frame[y0:y1, x0:x1][sample]
+    return measure_pixels(pixels, distance[sample], radius)
+
+
+def measure_pixels(
+    pixels: np.ndarray, distance_squared: np.ndarray, radius: float
+) -> tuple[np.ndarray, float, float]:
+    """Measure colour and white shares from the selected BGR pixels and their squared distances."""
     if not len(pixels):
         return np.zeros(3), 0.0, 0.0
     hsv = cv2.cvtColor(pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
@@ -75,7 +84,7 @@ def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.nd
     share = float(white.mean())
     coloured = pixels[~white]
     colour = np.median(coloured if len(coloured) >= COLOURED_LEAST * len(pixels) else pixels, axis=0)
-    core = white[distance[sample] <= (radius * CUE_CORE / BALL_CORE) ** 2]
+    core = white[distance_squared <= (radius * CUE_CORE / BALL_CORE) ** 2]
     return colour, share, float(core.mean()) if core.size else 0.0
 
 
@@ -127,13 +136,18 @@ def cloth_layout(small: Frame, table: TableArea) -> dict:
 
 
 def ball_layout(
-    frame: Frame, balls: Balls, small_width: int, kind: GameKind | None
+    frame: Frame,
+    balls: Balls,
+    small_width: int,
+    kind: GameKind | None,
+    *,
+    measure: Callable[[Frame, float, float, float], tuple[np.ndarray, float, float]] = measure_ball,
 ) -> tuple[list[dict], list[str]]:
     """Each ball found, with its measured colour and, given a kind of game, which ball it is; and the balls of
     that kind's set not found."""
     scale = frame.shape[1] / small_width  # small picture to full picture
     measured = [
-        measure_ball(frame, x * scale, y * scale, BALL_CORE * balls.width * scale) for x, y in balls.centres
+        measure(frame, x * scale, y * scale, BALL_CORE * balls.width * scale) for x, y in balls.centres
     ]
     colours = np.array([colour for colour, _, _ in measured]).reshape(-1, 3)
     whites = np.array([white for _, white, _ in measured])

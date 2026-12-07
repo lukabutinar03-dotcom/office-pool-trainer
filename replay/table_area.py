@@ -161,16 +161,23 @@ class TableArea:
             ellipse = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (grow, grow))
             cloth_mask = np.zeros((h, w), np.uint8)
             cv2.fillPoly(cloth_mask, [np.round(self.cloth).astype(np.int32)], 255)
-            self.search = cv2.dilate(cloth_mask, ellipse)
+            search = cv2.dilate(cloth_mask, ellipse)
             surface = np.zeros((h, w), np.uint8)
             cv2.drawContours(surface, [self.outline], -1, 255, -1)
-            self.centres = cv2.dilate(surface, ellipse)
+            centres = cv2.dilate(surface, ellipse)
             pocket_area = np.zeros_like(surface)
             for x, y, r in self.pockets:
                 cv2.circle(pocket_area, (round(x), round(y)), round(r), 255, -1)
-            self.pocket_margin = (pocket_area > 0) & (surface == 0) & (self.centres > 0)
-            self.empty_lab = cv2.cvtColor(empty, cv2.COLOR_BGR2LAB).astype(np.float32)
-            self.empty_lightness = float(np.median(self.empty_lab[::2, ::2, 0][self.search[::2, ::2] > 0]))
+            pocket_margin = (pocket_area > 0) & (surface == 0) & (centres > 0)
+            self.set_reference(empty, search, centres, pocket_margin)
+
+    def set_reference(
+        self, empty: np.ndarray, search: np.ndarray, centres: np.ndarray, pocket_margin: np.ndarray
+    ) -> None:
+        """Set the empty image and detector masks in this table's picture coordinates."""
+        self.empty, self.search, self.centres, self.pocket_margin = empty, search, centres, pocket_margin
+        self.empty_lab = cv2.cvtColor(empty, cv2.COLOR_BGR2LAB).astype(np.float32)
+        self.empty_lightness = float(np.median(self.empty_lab[::2, ::2, 0][search[::2, ::2] > 0]))
 
     @classmethod
     def of_frame(cls, hsv: np.ndarray, s: ShotSettings) -> TableArea | None:
