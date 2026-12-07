@@ -98,9 +98,37 @@ table PC. The timing includes generating the 1.0 presentation image in both raw 
 | Tuned raw | 26.00 | 25.33 |
 | Full with original colour | 28.87 | 28.72 |
 
-This confirms the tuned raw pipeline handles the stationary cue in this scene. The sample contains
-one ball position and one lighting condition. A representative comparison still needs an original
-empty-table capture and annotated shots with different ball colours, placement, motion and glare.
+This confirms the tuned raw pipeline handles the stationary cue in this scene. It covers one
+ball position and one lighting condition.
+
+## Original-camera test with an empty reference
+
+The table was cleared for ten original 1080p empty frames. Six calibrated the modes in their
+respective image spaces, and four were held out for scoring. Two stationary layouts exercised
+cushions and pocket jaws. The first held eight balls for eight frames. In the second, the solid
+yellow ball was moved and the striped yellow ball was placed beside it near the bottom-left
+pocket, giving nine balls for six frames. Only the cue ball and the yellow pair had confirmed
+identities. The other balls contributed to position scoring.
+
+All five modes found all 118 annotated ball instances across the two layouts. None produced a
+phantom on the four held-out empty frames. In the occupied frames the phantoms recurred at two
+locations, a reflection on the cloth and a bright pocket edge. Counts are detections across frames,
+so a recurring reflection contributes more than once.
+
+| Mode | Missed | Phantom | Wrong labels / labeled matches | p50 ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full (1.0) | 0 | 15 | 26 / 26 | 30.53 | 33.24 |
+| Partial (0.7) | 0 | 13 | 26 / 26 | 38.70 | 43.47 |
+| Raw | 0 | 8 | 26 / 26 | 26.76 | 30.17 |
+| Tuned raw | 0 | 16 | 26 / 26 | 26.67 | 29.43 |
+| Full with original colour | 0 | 15 | 26 / 26 | 30.69 | 34.12 |
+
+With 20 timed repeats per frame on the table PC, both raw modes were about 4 ms faster at the
+median than full straightening. The cue ball by the bottom-right pocket was unknown or reported
+as yellow 1. Every mode assigned the striped 9 to yellow 1 and the solid 1 to orange 5 in all six
+frames of the second layout. The tuned colour sampler's improvement on the proxy fixture did not
+carry over to this placement. Untuned raw produced the fewest phantoms in these two stationary
+layouts. Keep the current live setting pending wider evidence from moving balls and different lighting.
 
 ## Running with original table frames
 
