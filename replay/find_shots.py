@@ -6,19 +6,28 @@ and how many balls it found. With `--moves` it also lists every second in which 
     python replay/find_shots.py table-clip.mp4 --crop 460,290,1040,740 --shot-move 0.2
 
 Then pass the options that work to `web.py`.
+
+Balls are found as what differs from the empty table's picture (table_area.py), so the clip needs one: by
+default it is learnt from the clip's own first 10 seconds, which then must show the empty table. Or give a
+clip of the empty table with `--empty`, or the table the app learnt with `--table` (its `table.json`, the
+empty table's picture next to it), for a clip recorded from the app's own stream (`/stream/table/live`,
+already cropped and straightened, so without `--crop` or `--straighten`).
 """
 
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
 from frames import make_transform
 from options import add_shot_options, check_shot_options, crop_arg, shot_settings
 from shot_replay import ClipSettings, clip_for
-from shots import Shot, ShotDetector, ShotSettings
+from shots import Shot, ShotDetector, ShotSettings, shrink
+from table_area import TableLock
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -27,6 +36,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the table image")
     p.add_argument("--crop", type=crop_arg, help="cut the table image to x,y,w,h (camera pixels)")
     p.add_argument("--moves", action="store_true", help="also list every second in which a ball moved")
+    empty = p.add_mutually_exclusive_group()
+    empty.add_argument(
+        "--empty", help="a clip of the empty table, filmed like the clip, to learn the table from"
+    )
+    empty.add_argument("--table", help="the table the app learnt: its table.json (from the --data folder)")
     add_shot_options(p)
     args = p.parse_args(argv)
     check_shot_options(p, args)
@@ -34,19 +48,46 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def find_shots(
-    frames, fps: float, settings: ShotSettings
+    frames, fps: float, settings: ShotSettings, table: TableLock | None = None
 ) -> tuple[list[tuple[float, Shot]], list[tuple[int, int]]]:
     """Run the detector over `frames` at `fps`: (time found, shot) for every shot, and for every frame the
-    number of balls found and of balls that moved."""
-    detector = ShotDetector(settings)
+    number of balls found and of balls that moved. `table` is the table locked in place, if not learnt from
+    the first frames."""
+    detector = ShotDetector(settings, table)
+    reference = table.area if table is not None else None
     shots, counts = [], []
     for i, frame in enumerate(frames):
+        if reference is not None:
+            frame = shrink(frame, settings.width)
+            if not reference.fits(frame):
+                height, width = frame.shape[:2]
+                expected_width, expected_height = reference.size
+                raise OSError(
+                    f"clip frame is {width}x{height} at detection size, but the supplied calibration is "
+                    f"{expected_width}x{expected_height}; check the crop, rotation and --shot-width"
+                )
         t = i / fps
         shot = detector.update(t, frame)
         counts.append((detector.balls, detector.moving_balls))
         if shot is not None:
             shots.append((t, shot))
     return shots, counts
+
+
+def learn_table(frames, fps: float, settings: ShotSettings) -> TableLock | None:
+    """The table learnt from `frames` of the empty table at `fps`; None if they are too few or show none."""
+    lock = TableLock(settings)
+    for i, frame in enumerate(frames):
+        if lock.update(i / fps, shrink(frame, settings.width)) is not None:
+            return lock
+    return None
+
+
+def clip_fps(path: str) -> float:
+    cap = cv2.VideoCapture(path)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    cap.release()
+    return fps if 1 <= fps <= 240 else 30.0
 
 
 def read_frames(path: str, transform):
@@ -97,15 +138,21 @@ def report(
 
 def main() -> None:
     args = parse_args()
-    cap = cv2.VideoCapture(args.clip)
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    cap.release()
-    fps = fps if 1 <= fps <= 240 else 30.0
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    fps = clip_fps(args.clip)
     settings, clip = shot_settings(args)
+    transform = make_transform(args.rotate, args.crop)
+    table = None
     try:
-        shots, counts = find_shots(
-            read_frames(args.clip, make_transform(args.rotate, args.crop)), fps, settings
-        )
+        if args.table:
+            table = TableLock.from_file(settings, Path(args.table))
+            if table.area is None:
+                sys.exit(f"cannot read the table from {args.table} (see the log above)")
+        elif args.empty:
+            table = learn_table(read_frames(args.empty, transform), clip_fps(args.empty), settings)
+            if table is None:
+                sys.exit(f"no table found in {args.empty}: it needs 10 s of the empty table")
+        shots, counts = find_shots(read_frames(args.clip, transform), fps, settings, table)
     except OSError as e:
         sys.exit(str(e))
     print(report(shots, counts, clip, fps, args.moves))

@@ -9,21 +9,33 @@ is off (the dark line where the cloth meets a cushion, a lamp's reflection), so 
 is: four straight sides, each a line fitted along the patch's edge away from the pockets, meeting at the
 corners (`straight_table`).
 
-That patch takes in the cushions where their faces look like cloth, and a cushion's face and the dark line
-under its nose stand out from the playing cloth: balls lying against a cushion joined them into long strips
-that were not balls (#48). So the table balls are looked for on is the **playing surface**, inside the
-cushions' noses (`playing_surface`): on the table's average brightness over the same pictures, each side is
-moved in past the last pixels darker than the cloth beside it, the cushion's face in shadow and the line under
-its nose. It is a rectangle, as on a real table. The six pockets are cut out of it where they really are
+That patch takes in the cushions where their faces look like cloth. Inside it is the **playing surface**,
+inside the cushions' noses (`playing_surface`): on the table's average brightness over the same pictures, each
+side is moved in past the last pixels darker than the cloth beside it, the cushion's face in shadow and the
+line under its nose. It is a rectangle, as on a real table. The six pockets are found where they really are
 (`pockets`): at each corner and halfway along each long side the pocket's hole, near black, is looked for on
-the same average picture, and a circle round that place as far as the hole reaches into the surface is cut
-out, so a pocket's mouth is no ball. From then on it does not move: balls are looked for only on it
-(shots.py), and the virtual table draws it (layout.py).
+the same average picture, and the circle round that place as far as the hole reaches into the surface is cut
+out of the table's mask. From then on it does not move, and the virtual table draws it (layout.py).
 
-It is saved in a file (`table.json` in the `--data` folder) with the size of the small picture the balls are
-found on and the camera options that shape the picture, and used again on the next start, so a restart or a
-deploy doesn't learn it again. If any of those change, it is learnt again by itself. If the camera itself is
-moved, delete the file: the app learns the table again when it next starts.
+The balls, though, are not looked for on the playing surface alone (#55). The camera sees each ball from
+above, so a ball lying against a cushion shows over the cushion's face, past the cushion's nose and even past
+the cloth's edge where that face is in shadow: on the playing surface only its dark inner sliver was left,
+which came and went with the light. So the learner also keeps the **empty table's picture**: the median of
+the same pictures, pixel by pixel, so someone walking past is not in it. A ball is what differs from it
+(shots.py), and that is looked for on the whole table as the camera sees it, cushions' faces included and
+`REACH` of its width past them (`TableArea.search`). The cushions, the dark line under their noses, the
+pockets and the lamp's light on the cloth are all in the empty table's picture, so they never differ from it.
+A ball left lying on the cloth while the table is learnt would be part of that picture, so spots on it that
+stand out from the cloth around them are filled in with that cloth (`without_balls`). That can't be done
+along the cushions, which stand out themselves: a ball left there is not found until the table is learnt
+again, and once it is moved its old spot is found as a ball. So keep the table clear while it is learnt.
+
+It is saved in a file (`table.json` in the `--data` folder, and the empty table's picture next to it,
+`table-empty.png`) with the size of the small picture the balls are found on and the camera options that
+shape the picture, and used again on the next start, so a restart or a deploy doesn't learn it again. If any
+of those change, or the picture is missing, it is learnt again by itself. If the camera itself is moved, or
+the light over the table changes for good, delete the file: the app learns the table again when it next
+starts (keep the table clear for those 10 seconds).
 
 Until the table is learnt (the first `LEARN_SECONDS` ever, or after a change), the balls are found on the
 table as it looks in each frame, as before.
@@ -73,6 +85,14 @@ NOSE_DARK = 0.85
 SMALLEST_SURFACE = (
     0.75  # the playing surface is at least this share of the table, or the noses were not found
 )
+# How far past the cloth's edge, as a share of the table's width, balls are looked for, and how far past the
+# playing surface a ball's centre may be: a ball against a cushion shows over the cushion's face, which is in
+# shadow on the long sides at the table and so not cloth, its centre up to 5 pixels past the nose.
+REACH = 0.015
+# Minimum median lightness on the table (OpenCV's 0–255 Lab L channel) for an empty reference.
+MIN_EMPTY_LIGHTNESS = 64
+# Above this ratio the reference is too dim for the current lighting.
+MAX_LIGHT_RATIO = 2.0
 
 
 def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -100,7 +120,14 @@ class TableArea:
     """The table in the small picture: its outline, filled in as a mask less the `pockets` (centre and
     radius in pixels), how far each pixel of it is from its edge, and its bounding box (x, y, width,
     height). `surface` is True for the playing surface inside the cushions' noses (a learnt table), False for
-    the cloth as it looks in one picture, cushions and all."""
+    the cloth as it looks in one picture, cushions and all.
+
+    A learnt table also has the four corners of the `cloth` as the camera sees it, cushions' faces included,
+    and the `empty` table's picture (BGR, the small picture's size). Then `search` is where balls are looked
+    for (the cloth and `REACH` past it, so a ball over a cushion's face is seen whole), `centres` where a
+    ball's centre may be (the playing surface and `REACH` past it: a ball against a cushion has its centre a
+    few pixels either side of the nose, while hands and the cue resting on a cushion are further out), and
+    `empty_lab` the empty table in CIELAB, to compare with."""
 
     def __init__(
         self,
@@ -108,11 +135,19 @@ class TableArea:
         size: tuple[int, int],
         pockets: list[tuple[float, float, float]] = (),
         surface: bool = False,
+        cloth: np.ndarray | None = None,
+        empty: np.ndarray | None = None,
     ):
         self.outline = np.asarray(outline, np.int32).reshape(-1, 1, 2)
         self.size = (int(size[0]), int(size[1]))  # the small picture's width and height
         self.pockets = [(float(x), float(y), float(r)) for x, y, r in pockets]  # centre and radius
         self.surface = surface
+        self.cloth = None if cloth is None else np.asarray(cloth, np.float32).reshape(4, 2)
+        self.empty = empty
+        self.centres: np.ndarray | None = None
+        self.search: np.ndarray | None = None
+        self.empty_lab: np.ndarray | None = None
+        self.empty_lightness = 0.0  # the median CIELAB lightness of `empty_lab` on `search`
         w, h = self.size
         self.mask = np.zeros((h, w), np.uint8)
         cv2.drawContours(self.mask, [self.outline], -1, 255, -1)
@@ -120,6 +155,17 @@ class TableArea:
         for x, y, r in self.pockets:
             cv2.circle(self.mask, (round(x), round(y)), round(r), 0, -1)
         self.from_edge = cv2.distanceTransform(self.mask, cv2.DIST_L2, 3)
+        if self.cloth is not None and empty is not None and empty.shape[:2] == (h, w):
+            grow = 2 * max(1, round(REACH * self.box[2])) + 1
+            ellipse = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (grow, grow))
+            cloth_mask = np.zeros((h, w), np.uint8)
+            cv2.fillPoly(cloth_mask, [np.round(self.cloth).astype(np.int32)], 255)
+            self.search = cv2.dilate(cloth_mask, ellipse)
+            surface = np.zeros((h, w), np.uint8)
+            cv2.drawContours(surface, [self.outline], -1, 255, -1)
+            self.centres = cv2.dilate(surface, ellipse)
+            self.empty_lab = cv2.cvtColor(empty, cv2.COLOR_BGR2LAB).astype(np.float32)
+            self.empty_lightness = float(np.median(self.empty_lab[::2, ::2, 0][self.search[::2, ::2] > 0]))
 
     @classmethod
     def of_frame(cls, hsv: np.ndarray, s: ShotSettings) -> TableArea | None:
@@ -130,8 +176,9 @@ class TableArea:
     def fits(self, picture: np.ndarray) -> bool:
         return (picture.shape[1], picture.shape[0]) == self.size
 
-    def to_json(self, camera: str) -> dict:
-        return {
+    def to_json(self, camera: str, empty: str | None = None) -> dict:
+        """The table as saved in table.json; `empty` names the file the empty table's picture is saved in."""
+        data = {
             "camera": camera,
             "size": list(self.size),
             "outline": self.outline.reshape(-1, 2).tolist(),
@@ -139,15 +186,46 @@ class TableArea:
             "surface": self.surface,
             "learnt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
+        if self.cloth is not None:
+            data["cloth"] = [[round(float(v), 1) for v in corner] for corner in self.cloth]
+        if empty is not None:
+            data["empty"] = empty
+        return data
 
     @classmethod
-    def from_json(cls, data: dict) -> TableArea:
+    def from_json(cls, data: dict, empty: np.ndarray | None = None) -> TableArea:
+        cloth = data.get("cloth")
         return cls(
             np.array(data["outline"], np.int32),
             tuple(data["size"]),
             [tuple(p) for p in data.get("pockets", [])],
             bool(data.get("surface", False)),
+            None if cloth is None else np.array(cloth, np.float32),
+            empty,
         )
+
+
+def without_balls(empty: np.ndarray, surface: np.ndarray, s: ShotSettings) -> tuple[np.ndarray, int]:
+    """The empty table's picture (BGR) with any ball left lying on the playing surface filled in with the
+    cloth around it, and how many pixels were filled. A ball is what stands out by `s.contrast` from the
+    median colour of a square `s.surround` wide; within a ball's width of the `surface`'s edge (its four
+    corners) nothing is filled. There the cushions and the pockets' jaws stand out too, and painting out a
+    ball over a cushion's face left spots that were found as balls once the table was clear (tried on clips
+    from the table)."""
+    h, w = empty.shape[:2]
+    size = max(3, round(s.surround * w) // 2 * 2 + 1)  # odd, as medianBlur needs
+    around = cv2.medianBlur(empty, size)
+    diff = cv2.absdiff(cv2.cvtColor(empty, cv2.COLOR_BGR2LAB), cv2.cvtColor(around, cv2.COLOR_BGR2LAB))
+    squared = np.sum(diff.astype(np.float32) ** 2, axis=2)
+    inner = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(inner, [np.round(surface).astype(np.int32)], 255)
+    width = float(np.hypot(*(surface[1] - surface[0])))
+    inner = cv2.distanceTransform(inner, cv2.DIST_L2, 3) >= s.ball_max * width
+    ball = ((squared >= s.contrast**2) & inner).astype(np.uint8)
+    ball = cv2.dilate(ball, np.ones((5, 5), np.uint8)) > 0  # its blurred rim too
+    filled = empty.copy()
+    filled[ball] = around[ball]
+    return filled, int(ball.sum())
 
 
 def pockets(light: np.ndarray, surface: np.ndarray) -> list[tuple[float, float, float]]:
@@ -309,12 +387,14 @@ class TableLearner:
         self._step = step
         self._votes: np.ndarray | None = None
         self._light: np.ndarray | None = None  # the pictures' brightness (HSV value), added up
+        self._pictures: list[np.ndarray] = []  # for the empty table's picture
         self._count = 0
         self._last: float | None = None
 
     def reset(self) -> None:
         self._votes = None
         self._light = None
+        self._pictures = []
         self._count = 0
         self._last = None
 
@@ -331,12 +411,14 @@ class TableLearner:
             self._light = np.zeros(cloth.shape, np.float32)
         self._votes += cloth
         self._light += hsv[..., 2]
+        self._pictures.append(small.copy())
         self._count += 1
         self._last = t
         if self._count < self._needed:
             return None
         mostly = (self._votes * 2 >= self._count).astype(np.uint8) * 255
         light = self._light / self._count
+        empty = np.median(np.stack(self._pictures), axis=0).astype(np.uint8)
         self.reset()
         outline = largest_patch(mostly)
         if outline is None or not SMALLEST_TABLE <= cv2.contourArea(outline) / mostly.size <= LARGEST_TABLE:
@@ -354,7 +436,14 @@ class TableLearner:
             log.info("table: the cushions' noses were not found, looking again")
             return None
         size = (mostly.shape[1], mostly.shape[0])
-        return TableArea(np.round(surface), size, pockets(light, surface), surface=True)
+        empty, filled = without_balls(empty, surface, self.settings)
+        if filled:
+            log.info("table: %d pixels of balls left on the cloth were filled in on the empty table", filled)
+        area = TableArea(np.round(surface), size, pockets(light, surface), True, corners, empty)
+        if area.empty_lightness < MIN_EMPTY_LIGHTNESS:
+            log.info("table: too dark to learn the empty table, looking again")
+            return None
+        return area
 
 
 class TableLock:
@@ -365,20 +454,44 @@ class TableLock:
         self.path = path
         self.camera = camera
         self._learner = TableLearner(settings)
+        self._learning_brighter = False
         self.area: TableArea | None = self._load()
 
-    def _load(self) -> TableArea | None:
+    @classmethod
+    def from_file(cls, settings: ShotSettings, path: Path) -> TableLock:
+        """The table as the app saved it in `path` (its table.json), whatever camera options it was learnt
+        with, and never saved again: for find_shots.py on clips recorded from the app's own stream."""
+        lock = cls(settings)
+        lock.path = path
+        lock.area = lock._load(check_camera=False)
+        lock.path = None
+        return lock
+
+    def _load(self, check_camera: bool = True) -> TableArea | None:
         if self.path is None or not self.path.exists():
             return None
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if data.get("camera") != self.camera:
+            if check_camera and data.get("camera") != self.camera:
                 log.info(
                     "table: the camera options changed since %s was saved; learning the table again",
                     self.path,
                 )
                 return None
-            area = TableArea.from_json(data)
+            empty = None
+            if "empty" in data and "cloth" in data:
+                empty = cv2.imread(str(self.path.with_name(data["empty"])), cv2.IMREAD_COLOR)
+            if empty is None:
+                log.info(
+                    "table: %s has no picture of the empty table; learning the table again (keep it clear)",
+                    self.path,
+                )
+                return None
+            area = TableArea.from_json(data, empty)
+            if area.search is None:
+                raise ValueError("the empty table's picture is not the table's size")
+            if area.empty_lightness < MIN_EMPTY_LIGHTNESS:
+                raise ValueError("the empty table's picture is too dark")
         except (OSError, ValueError, KeyError, TypeError) as e:
             log.warning("table: cannot read %s (%s); learning the table again", self.path, e)
             return None
@@ -390,25 +503,53 @@ class TableLock:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            empty = self.empty_path()
+            if area.empty is not None:
+                part = empty.with_name(f"{empty.stem}.part{empty.suffix}")  # cv2 picks the format by it
+                if not cv2.imwrite(str(part), area.empty):
+                    raise OSError(f"cannot write {part}")
+                os.replace(part, empty)
             part = self.path.with_suffix(".part")
-            part.write_text(json.dumps(area.to_json(self.camera)), encoding="utf-8")
+            part.write_text(json.dumps(area.to_json(self.camera, empty.name)), encoding="utf-8")
             os.replace(part, self.path)
         except OSError as e:
             log.warning("table: cannot save %s (%s); it will be learnt again on the next start", self.path, e)
+
+    def empty_path(self) -> Path:
+        """Where the empty table's picture is saved: next to the table's file (table-empty.png)."""
+        assert self.path is not None
+        return self.path.with_name(f"{self.path.stem}-empty.png")
 
     def update(self, t: float, small: np.ndarray) -> TableArea | None:
         """The locked table for the small picture `small`, or None while it is being learnt."""
         area = self.area
         if area is not None:
             if area.fits(small):
-                return area
-            log.info("table: the picture is now %dx%d, not %dx%d; learning the table again",
-                     small.shape[1], small.shape[0], *area.size)  # fmt: skip
-            self.area = None
+                if self.path is None or not self._too_bright(small, area):
+                    if self._learning_brighter:
+                        self._learner.reset()
+                        self._learning_brighter = False
+                    return area
+                if not self._learning_brighter:
+                    log.info("table: the reference is too dim; learning again if the brighter light stays")
+                    self._learning_brighter = True
+            else:
+                log.info("table: the picture is now %dx%d, not %dx%d; learning the table again",
+                         small.shape[1], small.shape[0], *area.size)  # fmt: skip
+                self._learner.reset()
+                self._learning_brighter = False
+                self.area = None
         area = self._learner.add(t, small)
         if area is not None:
             self.area = area
+            self._learning_brighter = False
             self._save(area)
             where = f", saved in {self.path} (delete it if the camera is moved)" if self.path else ""
             log.info("table: learnt and locked in place, box %s%s", area.box, where)
         return self.area
+
+    @staticmethod
+    def _too_bright(small: np.ndarray, area: TableArea) -> bool:
+        sampled = cv2.cvtColor(small[::2, ::2], cv2.COLOR_BGR2LAB)
+        lightness = np.median(sampled[..., 0][area.search[::2, ::2] > 0])
+        return lightness > MAX_LIGHT_RATIO * area.empty_lightness

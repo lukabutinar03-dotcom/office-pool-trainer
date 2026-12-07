@@ -101,6 +101,23 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Ball detection adjusts the empty-table reference for gradual changes in brightness and colour across
+  the table, such as when daylight shifts.
+- Balls against a cushion are found whole, and no longer make shots out of nothing at the table's dark edges
+  (#55). The camera sees a ball from above, so a ball against a cushion shows over the cushion's face, outside
+  the playing surface balls were looked for on since #48: only its dark inner sliver was found (the cue ball
+  taken for a dark ball), it came and went with the light, and balls by the corner pockets were missed. Balls
+  are now what differs from the **empty table's picture**, learnt with the table and saved next to it
+  (`table-empty.png`), looked for on the whole table as the camera sees it; the cushions, the line under their
+  noses and the pockets are in that picture, so they never count. A ball's centre must be on the playing
+  surface or within 1.5 % of the table's width of it, so hands and the cue on the cushions are no balls. Balls
+  touching each other are cut apart. With the lamp off (a picture less than half as light as the empty table)
+  no balls are found. `--ball-differ` (30) replaces `--ball-nose`. On clips filmed at the table
+  on 4 December 2026, 12 balls by the cushions and pockets were all found (8 to 10 before), an empty table
+  gave none, and real play gave the same shots. **The table is learnt again on the first start after this
+  deploy, as soon as the lamp is on: keep it clear for those 10 seconds**; a ball left by a cushion would be
+  in the empty table's picture (a `table.json` without that picture is learnt again).
+  `find_shots.py` takes `--empty` (a clip of the empty table) or `--table` (the app's `table.json`).
 - A shot found while a replay is playing no longer cuts that replay off, trails and all (#39). The replay
   plays to its end; the newer shot is not replayed by itself, since it is nearly always a ball still settling
   or a false shot, but it is the last shot, so *Replay last shot* plays it. The log says which shots were not
