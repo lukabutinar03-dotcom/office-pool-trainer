@@ -90,8 +90,9 @@ you can line up the next shot.
 ### The phone remote
 Under the table picture, the screen shows a QR code. Scan it with a phone on the office Wi-Fi to open the
 remote (`http://<table PC>:8000/`): *Start game*, choose 8-ball, 9-ball or snooker, tap two players (or *Add
-player* and type a name), choose who breaks, and *Start*. During the game the screen shows the players with their
-score, today's tally between them and the game clock; the remote has *Replay last shot*, *Skip* and *End game*,
+player* and type a name), choose who breaks, and tap *Start game* at the bottom. During play, the table
+screen shows the scores, today's tally and the game clock. The remote also has *Replay last shot*,
+*Skip replay* and *End game*,
 which asks who won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
 remote offers *Rematch* with the same players. Any number of phones can be remotes at once; a tap sent from an
 out-of-date view is refused and the phone redraws (see
@@ -99,10 +100,10 @@ out-of-date view is refused and the phone redraws (see
 
 **Keeping score.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
 under the player who fouled; then, if you like, tap what kind of foul it was (in snooker also the penalty, 4
-points unless you change it). *Undo* takes back the last tap shown above it. You don't need to tap after a miss:
-the app sees each shot, and when the balls stop with no *Potted* for the player at the table, or with a foul,
-the table passes to the other player. The screen marks the player at the table with a green edge, with their
-run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it right (see
+points unless you change it). *Undo* stays at the bottom of the remote and takes back the last action
+shown beside it. The app passes the turn when the balls stop after a shot with no *Potted* for the player
+at the table, or with a foul. Both screens mark the current player with an *At the table* label and show
+their current run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it right (see
 [decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
 
 **Sound and animations.** The screen marks what just happened with a short animation: a ball drops past the
@@ -161,8 +162,9 @@ Useful options (all in `python replay/web.py --help`):
 | `--sounds` | Folder of sound files of your own, such as `foul.mp3` (default `sounds` in `--data`) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
-The controls bar along the top of the screen has shot replays, fixed delay, live, virtual table, the live
-corner, *Minimise* and *Close*. Keys on the screen: `a`
+The toolbar groups table views, replay commands and fixed-delay options. The badge on the camera picture
+shows what is playing. Use **Live** to leave a replay immediately. Choose **Auto replay** for live
+viewing with automatic shot replays. Keys on the screen: `a`
 live with shot replays (the default), `d` fixed delay, `l` live only, `v` virtual table, `r` replay the last
 shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
 

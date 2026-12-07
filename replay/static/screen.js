@@ -37,7 +37,7 @@ function feedPanel(feed, status, name) {
       : { view: null, caption: "" };
   }
   if (!feed || !feed.connected) {
-    return { view: null, message: "NO SIGNAL", caption: prefix.trim(), color: "muted" };
+    return { view: null, message: "No camera signal", caption: prefix.trim(), color: "muted" };
   }
   if (mode.view === "delay") {
     const delay = status.delay;
@@ -78,7 +78,7 @@ function show(el, name, p) {
   const message = el.querySelector(":scope > .message");
   if (message) message.textContent = p.message || "";
   const caption = el.querySelector(":scope > .caption");
-  caption.textContent = p.caption;
+  if (caption.textContent !== p.caption) caption.textContent = p.caption;
   caption.dataset.color = p.color;
 }
 
@@ -328,7 +328,8 @@ function playerBox(name, meta, { right = false, score = null, turn = false } = {
     "div",
     { className: "text" },
     el("p", { className: "name", textContent: name || "…" }),
-    el("p", { className: "meta", textContent: meta || " " }),
+    turn ? el("p", { className: "turn-label", textContent: "At the table" }) : null,
+    meta ? el("p", { className: "meta", textContent: meta }) : null,
   );
   box.append(text);
   if (score !== null) box.append(el("p", { className: "score", textContent: String(score) }));
@@ -368,18 +369,18 @@ function scoreMeta(g, i, rules) {
   const s = g.score;
   const p = s.players[i];
   const parts = [];
-  if (s.turn === p.id) parts.push(s.run ? `${rules?.run || "run"} ${s.run}` : "at the table");
+  if (s.turn === p.id && s.run) parts.push(`${rules?.run || "run"} ${s.run}`);
   if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
 
 // A small QR code at the end of the strip during a game, so others can join in on their phones.
 function remoteBox() {
-  return el("div", { className: "remote" }, qr(), el("p", { textContent: "Remote" }));
+  return el("div", { className: "remote" }, qr(), el("p", { textContent: "Scan for remote" }));
 }
 
 function freeStrip(t, status) {
-  const sub = el("p", { className: "sub", textContent: `Scan to start a game · ${remoteNote(status) || status.remote_url}` });
+  const sub = el("p", { className: "sub", textContent: remoteNote(status) || "Scan the QR code to open the phone remote" });
   const text = el("div", {}, el("p", { className: "big", textContent: "Table's free" }), sub);
   const last = t.last;
   if (last) {
@@ -392,7 +393,7 @@ function freeStrip(t, status) {
       el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
     );
   }
-  return el("div", { className: "free" }, qr(), text);
+  return el("div", { className: "free" }, remoteNote(status) ? null : qr(), text);
 }
 
 function setupStrip(t) {
@@ -629,7 +630,7 @@ function setMode(action) {
       shotCommand("replay");
       break;
     case "saved-replays":
-      openSavedReplays();
+      if (!savedDialog.open) openSavedReplays();
       return true;
     case "skip":
       shotCommand("skip");
@@ -674,7 +675,6 @@ function hidePointer() {
     hideTimer = setTimeout(hidePointer, POINTER_HIDE_MS); // still pointing at a button
     return;
   }
-  if (controls.contains(document.activeElement)) document.activeElement.blur();
   document.body.classList.remove("pointer");
   note("");
 }
@@ -714,10 +714,11 @@ document.addEventListener("pointerdown", showPointer);
 const KEYS = { a: "shots", d: "delay", l: "live", v: "virtual", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
-  if (savedDialog.open) return;
+  if (savedDialog.open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === " " && event.target instanceof HTMLButtonElement) return;
   const key = event.key.toLowerCase();
   if (key in KEYS) {
-    if (key === " ") event.preventDefault(); // space would also press the focused button
+    if (key === " ") event.preventDefault();
     setMode(KEYS[key]);
     return;
   }
