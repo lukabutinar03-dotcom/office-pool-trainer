@@ -1,5 +1,5 @@
 ## What and why
-<!-- One or two sentences. `Closes #<issue>` if there is one. -->
+<!-- One or two sentences. Link the bug or improvement issue with `Closes #<issue>`. -->
 
 ## How I tested it
 <!-- e.g. pytest, or "ran replay.py on a 20 s clip: replay appeared after 10 s" -->

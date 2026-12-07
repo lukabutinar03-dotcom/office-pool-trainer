@@ -23,8 +23,10 @@ Media Foundation normally takes about **14 seconds** to open this camera. With t
 be set before OpenCV is loaded, so it sits at the very top of `web.py` and `replay.py`. It matters for every start and
 every reconnect.
 
-The other Windows backend (DirectShow) only reaches 30 fps if MJPG is requested *after* the frame size, and
-it opens in about 3 seconds. We don't use it.
+For Windows USB cameras, the app tries Media Foundation first and switches to DirectShow if Media Foundation
+cannot open the camera or read its first frame. If an open camera stops delivering frames, the app tries
+the other backend first on the next connection. The app log reports which backend delivers frames and the
+frame rate it actually gets.
 
 ## Load on the PC
 Measured with stage 1's `replay.py`, 1080p at 30 fps with a 10 s replay: about 220 MB of memory and about 14% of the CPU (all 16 threads).

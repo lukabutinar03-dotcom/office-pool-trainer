@@ -70,12 +70,17 @@ one can be discussed and picked up. The team's list from 27 November is there to
 issue with the *Idea / feature* template.
 
 ## Running the replay
+
+On the Windows table PC, double-click **Pool trainer screen** on the desktop to open the full-screen app.
+Press `v` or choose **Virtual table** to see the balls the camera finds. See
+[deployment and shortcut help](docs/deployment.md#opening-the-screen) if the screen does not open.
+
+### Running from a checkout
 ```
 pip install -r requirements.txt
 python replay/web.py --camera 0
 ```
-Then open http://localhost:8000/screen (on the table PC, Edge opens it full screen by itself, see
-[docs/deployment.md](docs/deployment.md)). The screen shows the table live. When you take a shot, the app
+Then open http://localhost:8000/screen. The screen shows the table live. When you take a shot, the app
 sees the balls move and then stop, and plays the shot back once at normal speed, from a second before the
 hit until the balls stopped, using the whole picture. Each ball that rolls leaves a trail as it goes: white for
 the cue ball, orange for the others. Then it goes back to live by itself. Press `d` for the
@@ -165,7 +170,9 @@ The **virtual table** draws a plain table with every ball the app finds on it, a
 takes it for: big enough to read, with the pool balls' numbers and stripes. The balls of the set it did not
 find wait in a tray under the table, and a ball it can't tell gets a "?". Set the balls up and compare: a ball
 in the tray is one the app does not see, so it can't tell when that ball moves (see
-[docs/shot-detection.md](docs/shot-detection.md) for what to tune). The game is the one being played or set
+[docs/shot-detection.md](docs/shot-detection.md) for what to tune). Once calibration is loaded, the virtual
+playing surface is rectangular so the rails meet the pockets. While the app is still learning the table,
+the outline follows the cloth seen by the camera. The game is the one being played or set
 up on the remote, else the last one played, else `--game`. The kinds of game, their balls and how each is
 scored (points or balls, foul penalties, the remote's buttons) are in `replay/game_kinds.py`: a new kind of
 game is one entry there, with nothing else to change.

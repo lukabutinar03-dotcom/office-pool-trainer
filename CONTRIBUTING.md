@@ -7,12 +7,14 @@ By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md). Found a s
 open an issue; follow [SECURITY.md](SECURITY.md).
 
 ## Day to day
-0. Check there is an issue for it (or open one for anything non-trivial).
+0. Open or reuse a GitHub issue for each bug fix or app improvement, including fixes already applied on the
+   table PC. Follow [SECURITY.md](SECURITY.md) for security reports.
 1. `git switch main && git pull`
 2. Branch from `main`: `git switch -c <type>/<short-description>`
    (e.g. `feat/drill-library`, `fix/replay-buffer-drift`)
 3. Commit small and often.
-4. `git push -u origin <branch>` and open a PR into `main`.
+4. `git push -u origin <branch>` and open a PR into `main`. Link the issue with `Closes #<number>`.
+   Include the matching documentation and changelog updates in that PR.
 5. CI must pass and **1 teammate must approve**. Reviewers are requested automatically: everyone in
    `.github/CODEOWNERS` except you. Then **squash and merge**. The branch is deleted automatically.
 6. Never force-push to `main`. Force-pushing your own PR branch is fine.

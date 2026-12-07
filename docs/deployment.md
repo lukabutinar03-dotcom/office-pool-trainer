@@ -62,8 +62,8 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    new raises that number in the same PR.
 
    The kiosk window has no title bar. The controls bar along the top of the screen has *Minimise* and
-   *Close*, as well as replay and live. `Alt+F4` closes it too. The script also
-   puts a **Pool trainer screen** shortcut on the desktop, which opens the screen again after it was closed.
+   *Close*, as well as replay and live. `Alt+F4` closes it too. The script creates the desktop shortcut
+   described under [Opening the screen](#opening-the-screen).
 
    To go back to the old OpenCV window, add `-Screen window`; that also removes the Edge task and the
    shortcut.
@@ -77,6 +77,22 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 4. Set the PC to **log in automatically** and to start on its own after a power cut. The screen needs a
    logged-in desktop.
 5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
+
+## Opening the screen
+
+Double-click **Pool trainer screen** on the Windows desktop to reopen the full-screen display. The office
+table PC's shortcut starts the app task if needed, then opens the display. Rerunning
+`install-app-task.ps1` recreates the standard shortcut, which opens the display and relies on the app task
+that starts at sign-in.
+
+If the standard shortcut gets stuck on *Starting the pool trainer…*, start the app task in PowerShell,
+then reopen the shortcut:
+
+```powershell
+Start-ScheduledTask -TaskName OfficePoolTrainer
+```
+
+If the app still fails to start, check `logs\web.log` in the install folder.
 
 ## Sounds of your own
 The screen makes its own sounds, but plays a file instead when there is one in
@@ -122,8 +138,7 @@ means commands on the table PC. So:
 ## If a deploy fails
 Open the failed *Deploy* run on GitHub for the log. The workflow runs the script with
 `-ExecutionPolicy Bypass`, so the PC's PowerShell execution policy does not need to change. The old app files stay in place if the dependency install fails.
-If the screen stays on *Starting the pool trainer…* or *Reconnecting…*, the app is not running: look at
-`logs\web.log`. If someone closed the Edge window, run `Start-ScheduledTask OfficePoolTrainerScreen` (or log
-off and on).
+If the screen stays on *Starting the pool trainer…* or *Reconnecting…*, check `logs\web.log` and follow
+[Opening the screen](#opening-the-screen).
 To deploy by hand from a clone of the repo, run `scripts\deploy.ps1`. To stop auto-deploys, disable the *Deploy*
 workflow in the Actions tab or stop the runner service.

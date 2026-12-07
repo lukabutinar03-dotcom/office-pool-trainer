@@ -101,6 +101,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- The calibrated virtual table draws a rectangular playing surface so the six pockets line up with the rails (#58).
+- Windows USB camera feeds try another backend when the camera fails to open or stops delivering frames (#57).
 - Ball detection adjusts the empty-table reference for gradual changes in brightness and colour across
   the table, such as when daylight shifts.
 - Balls against a cushion are found whole, and no longer make shots out of nothing at the table's dark edges
