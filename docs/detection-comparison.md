@@ -71,9 +71,36 @@ Keep full straightening and the existing colour sampler as defaults. The small p
 source geometry and cannot recover detail or reproduce the original sensor sampling. It does not show
 how each mode behaves with real glare, moving balls or the full range of daylight. The live app exposes
 only frames after the feed transform. Saved MJPEG frames, including the stationary cue-ball capture,
-are already straightened. No original table frames were available from the saved captures or the
-running app's read-only interface. The live camera and application configuration were left alone. This
-run used main at 61abd02, which includes the independently merged fixes from PR #62.
+are already straightened. The proxy run used main at 61abd02, which includes the fixes from PR #62.
+
+## Original-camera spot check
+
+On 7 December 2026, a Windows shared read-only camera reader acquired six original 1920×1080
+frames while the table app was running. The app retained its camera configuration. All six frames
+showed the same stationary cue ball and the same lighting.
+[Windows shared camera mode](https://learn.microsoft.com/en-us/uwp/api/windows.media.capture.mediacapturesharingmode).
+
+The table stayed occupied, so the comparison used two approximate empty references. The first
+inverse-projected the app's saved straightened empty table into camera space. The second started with
+the median of the six original frames and inpainted the cue-ball region. Each mode calibrated in
+its own image space from each reference. The second reference suppresses static scene artefacts by
+construction.
+
+Every mode found and correctly labeled the cue ball in all six frames, with zero observed phantom
+detections under either reference. Times below are medians, with 20 timed repeats per frame on the
+table PC. The timing includes generating the 1.0 presentation image in both raw modes.
+
+| Mode | Projected reference, ms | Inpainted reference, ms |
+| --- | ---: | ---: |
+| Full (1.0) | 28.62 | 28.64 |
+| Partial (0.7) | 37.22 | 37.29 |
+| Raw | 25.78 | 25.41 |
+| Tuned raw | 26.00 | 25.33 |
+| Full with original colour | 28.87 | 28.72 |
+
+This confirms the tuned raw pipeline handles the stationary cue in this scene. The sample contains
+one ball position and one lighting condition. A representative comparison still needs an original
+empty-table capture and annotated shots with different ball colours, placement, motion and glare.
 
 ## Running with original table frames
 
