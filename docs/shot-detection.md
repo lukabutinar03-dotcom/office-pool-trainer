@@ -164,7 +164,7 @@ kept as long as the pictures (`--history`).
 - **A different cloth colour or a camera that sees beyond the table.** The cloth colour comes from the middle
   of the picture, so cut the picture down to the table with `--crop`; the middle must be cloth.
 - **A table learnt wrong.** If something lay over the table for most of the 10 seconds it was learnt in (a
-  cover, someone leaning across it), the virtual table (key `v`) shows the cloth's outline cut short. A dark
+  cover, someone leaning across it), check `cloth.outline` in `/api/layout` for a cut-short edge. A dark
   ball lying in a pocket's mouth the whole time makes that pocket's hole bigger. A ball left against a
   cushion is in the empty table's picture: it is not found, and once it is moved its old spot is found as a
   still ball, until the table is learnt again. Delete
@@ -220,6 +220,6 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 
 All shot options work the same in `find_shots.py` and `web.py`. On the running app, `/api/status` shows how
 many balls are found right now and how many are moving (`shots.balls`, `shots.moving_balls`), and
-`/api/layout` where they are, with the locked table's outline (what the virtual table draws, see
+`/api/layout` where they are, with the locked table's outline (the virtual table uses its bounding box, see
 `replay/layout.py`; `locked` is false while the table is still being learnt).
 Put the options that work into the task on the table PC with `-ExtraArgs` (see [deployment.md](deployment.md)).

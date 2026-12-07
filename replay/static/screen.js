@@ -226,8 +226,8 @@ function ballShape(cx, cy, r, type, seen, id, label = null) {
   return g;
 }
 
-// A plain table round the cloth that was found: wooden rails, six pockets, the cloth as found (its outline
-// shows how well the cloth is found too) and every ball found, as the ball of the game it was told to be.
+// Draw a rectangular playing surface once the table is locked so its rails and pockets line up.
+// Until then, show the outline as found in the camera picture.
 // The balls of the set not found wait in a tray under the table, faded. In the detector's small-picture pixels;
 // the viewBox scales it to the panel.
 function drawLayout() {
@@ -249,14 +249,20 @@ function drawLayout() {
   const rr = r * 0.9;
   const trayHeight = tray.length ? 3 * rr : 0;
   svg.setAttribute("viewBox", `${x - rail} ${y - rail} ${w + 2 * rail} ${h + 2 * rail + trayHeight}`);
+  const clothStyle = {
+    fill: layout.cloth.colour,
+    stroke: "rgb(255 255 255 / 0.35)",
+    "stroke-width": length * 0.003,
+  };
+  const cloth = layout.locked
+    ? shape("rect", { x, y, width: w, height: h, ...clothStyle })
+    : shape("polygon", {
+        points: layout.cloth.outline.map((p) => p.join(",")).join(" "),
+        ...clothStyle,
+      });
   const parts = [
     shape("rect", { x: x - rail, y: y - rail, width: w + 2 * rail, height: h + 2 * rail, rx: rail / 2, fill: "#4a2e1a" }),
-    shape("polygon", {
-      points: layout.cloth.outline.map((p) => p.join(",")).join(" "),
-      fill: layout.cloth.colour,
-      stroke: "rgb(255 255 255 / 0.35)",
-      "stroke-width": length * 0.003,
-    }),
+    cloth,
   ];
   // Pockets in the corners and halfway along the long sides.
   const middles = w >= h ? [[x + w / 2, y], [x + w / 2, y + h]] : [[x, y + h / 2], [x + w, y + h / 2]];
