@@ -286,6 +286,13 @@ def test_touching_balls_are_found_apart():
         assert min(np.hypot(x - fx, y - fy) for fx, fy in found) <= 1.5
 
 
+def test_touching_balls_are_found_without_another_ball_for_scale():
+    frame = table([(200, 200, RED), (212, 200, WHITE)])
+    found = find_balls(frame, ShotSettings(), empty_table())
+    assert len(found) == 2
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(200, 200), (212, 200)], atol=1.5)
+
+
 def test_a_lighter_or_darker_picture_is_no_balls():
     # The camera's exposure changes with someone standing at the table, or the light through the window.
     area = empty_table()
@@ -339,3 +346,22 @@ def test_with_the_lamp_off_there_are_no_balls():
     area = empty_table()
     dark = (table(STILL_BALLS).astype(np.float32) * 0.05).astype(np.uint8)
     assert len(find_balls(dark, ShotSettings(), area)) == 0
+
+
+def test_calibration_rejects_a_dark_reference_and_recovers_when_the_lamp_comes_on(tmp_path):
+    settings = ShotSettings()
+    path = tmp_path / "table.json"
+    empty = cv2.imread(str(FRAMES / "empty-table.png"))
+    dark = (empty * 0.2).astype(np.uint8)
+    lock = TableLock(settings, path, CAMERA)
+    assert learn(lock, [dark] * 20) is None
+    assert not path.exists()
+
+    area = learn(lock, [empty] * 20, start=LEARN_SECONDS)
+    assert area is not None
+    occupied = cv2.imread(str(FRAMES / "balls-by-the-cushions.png"))
+    assert len(find_balls(occupied, settings, area)) == 12
+
+    # A previous version could have saved a dark reference alongside valid geometry.
+    assert cv2.imwrite(str(tmp_path / "table-empty.png"), dark)
+    assert TableLock(settings, path, CAMERA).area is None

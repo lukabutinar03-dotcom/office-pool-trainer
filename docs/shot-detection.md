@@ -44,6 +44,7 @@ it was replaced by this one.
    cloth while the table is learnt would be part of that picture, so spots that stand out from the cloth around
    them (as in step 3 before #55) are filled in with that cloth. Along the cushions that can't be done, since
    the cushions stand out themselves, so **keep the table clear while it is learnt**, at least by the cushions.
+   If the empty picture is too dark, the app keeps trying to learn the table once the lamp is on.
 
    The table is saved in `table.json` in the `--data` folder, and the empty table's picture next to it in
    `table-empty.png`, with the size of the small picture and the camera options that shape the picture

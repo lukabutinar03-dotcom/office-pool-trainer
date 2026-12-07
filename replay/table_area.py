@@ -89,6 +89,8 @@ SMALLEST_SURFACE = (
 # playing surface a ball's centre may be: a ball against a cushion shows over the cushion's face, which is in
 # shadow on the long sides at the table and so not cloth, its centre up to 5 pixels past the nose.
 REACH = 0.015
+# Minimum median lightness on the table (OpenCV's 0–255 Lab L channel) for an empty reference.
+MIN_EMPTY_LIGHTNESS = 64
 
 
 def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -435,7 +437,11 @@ class TableLearner:
         empty, filled = without_balls(empty, surface, self.settings)
         if filled:
             log.info("table: %d pixels of balls left on the cloth were filled in on the empty table", filled)
-        return TableArea(np.round(surface), size, pockets(light, surface), True, corners, empty)
+        area = TableArea(np.round(surface), size, pockets(light, surface), True, corners, empty)
+        if area.empty_lightness < MIN_EMPTY_LIGHTNESS:
+            log.info("table: too dark to learn the empty table, looking again")
+            return None
+        return area
 
 
 class TableLock:
@@ -481,6 +487,8 @@ class TableLock:
             area = TableArea.from_json(data, empty)
             if area.search is None:
                 raise ValueError("the empty table's picture is not the table's size")
+            if area.empty_lightness < MIN_EMPTY_LIGHTNESS:
+                raise ValueError("the empty table's picture is too dark")
         except (OSError, ValueError, KeyError, TypeError) as e:
             log.warning("table: cannot read %s (%s); learning the table again", self.path, e)
             return None

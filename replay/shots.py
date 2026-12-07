@@ -45,13 +45,12 @@ MAX_JUMP = (
 # On the table learnt, a picture this much darker or lighter than the empty table (its median lightness) is
 # not the table as it is played on (the lamp off at night, the camera covered), and has no balls.
 LIGHT_RANGE = (0.5, 2.0)
-# Two or more balls touching are one blob: a blob more than this many times as wide as the other balls (of a
-# circle with its area; two balls make 1.41), or not ball-shaped, is cut into the balls in it. Each ball's
+# Two or more balls touching are one blob. A blob with enough area for two balls is checked for multiple
+# cores, even if its outline also fits the size and shape of a single ball. Each ball's
 # core is where the blob is at least CORE of its widest from its edge (the middle of a ball; where two touch
 # it is narrower), and each of its pixels goes to the nearest core. Only a blob of at most SPLIT_MOST balls is
 # cut (a cue, an arm and their shadow are much bigger: cut up, some pieces looked like balls), and every piece
 # must be a ball as wide as the others, give or take SPLIT_PIECE of it.
-SPLIT = 1.25
 CORE = 0.8
 SPLIT_MOST = 4
 SPLIT_PIECE = 0.3
@@ -257,24 +256,25 @@ def find_balls(
         bx, by, bw, bh, area = stats[i]
         if near_edge.size and near_edge[round(centroids[i][1]), round(centroids[i][0])]:
             continue
-        blobs.append(
-            (bx, by, (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8), ball_like(bw, bh, area))
-        )
-    single = [np.sqrt(4 * int(mask.sum()) / np.pi) for _, _, mask, ok in blobs if ok]
+        mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
+        width = np.sqrt(4 * area / np.pi)
+        parts = []
+        if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
+            parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
+            if not 2 <= len(parts) <= SPLIT_MOST or not all(
+                ball_like(*cv2.boundingRect(part)[2:], int(part.sum())) for part in parts
+            ):
+                parts = []
+        blobs.append((bx, by, mask, width, ball_like(bw, bh, area), parts))
+    single = [width for _, _, _, width, ok, parts in blobs if ok and not parts]
     usual = float(np.median(single)) if single else ball_width
     balls, others = [], []
-    for bx, by, mask, ok in blobs:
-        width = np.sqrt(4 * int(mask.sum()) / np.pi)
-        one = usual or largest  # a ball's width
-        if (not ok or (usual and width > SPLIT * usual)) and width <= np.sqrt(SPLIT_MOST) * one:
-            parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
-            if len(parts) >= 2 and all(
-                ball_like(*cv2.boundingRect(p)[2:], int(p.sum()))
-                and (not usual or abs(np.sqrt(4 * int(p.sum()) / np.pi) / usual - 1) <= SPLIT_PIECE)
-                for p in parts
-            ):
-                balls += [(bx - 1, by - 1, p) for p in parts]
-                continue
+    for bx, by, mask, _, ok, parts in blobs:
+        if parts and (
+            not usual or all(abs(np.sqrt(4 * int(p.sum()) / np.pi) / usual - 1) <= SPLIT_PIECE for p in parts)
+        ):
+            balls.extend((bx - 1, by - 1, part) for part in parts)
+            continue
         if ok:
             balls.append((bx, by, mask))
         elif max(mask.shape) <= STREAK_LONGEST * largest:
