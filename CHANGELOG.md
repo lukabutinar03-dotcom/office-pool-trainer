@@ -101,6 +101,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Ball detection adjusts the empty-table reference for gradual changes in brightness and colour across
+  the table, such as when daylight shifts.
 - Balls against a cushion are found whole, and no longer make shots out of nothing at the table's dark edges
   (#55). The camera sees a ball from above, so a ball against a cushion shows over the cushion's face, outside
   the playing surface balls were looked for on since #48: only its dark inner sliver was found (the cue ball

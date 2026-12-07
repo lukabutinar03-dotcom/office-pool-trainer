@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 from frames import Frame
-from table_area import TableArea, TableLock
+from table_area import TableArea, TableLock, light_around
 
 MAX_FRAME_GAP = 1.0  # seconds without frames (a camera reconnecting) that start detection afresh
 MAX_JUMP = (
@@ -160,15 +160,20 @@ def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
 
 def differs(small: Frame, table: TableArea, s: ShotSettings) -> np.ndarray | None:
     """Pixels where `small` differs from the empty table's picture by at least `differ`, on the part of the
-    `table` balls are looked for (255 there). The empty table's lightness is first scaled by how much lighter
-    or darker this picture is (the medians over that part: the camera's exposure changes). None when that is
-    outside `LIGHT_RANGE`: the lamp over the table is off or the camera covered, and all the table differs."""
-    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    `table` balls are looked for (255 there), once the empty table is lit as this picture is.
+
+    The light on the table changes with daylight and the camera's exposure. These changes are usually
+    smooth across the table, while a ball is small and sharp. So the empty table is shifted, around each
+    spot, by how much the typical colour around it (`light_around`, `surround` wide) changed: smooth changes
+    cancel out, and the empty table's sharp details (the cushions' edges, the pockets) stay where they are.
+    None when this picture is not half to twice as light as the empty table (`LIGHT_RANGE`): the lamp over
+    the table is off or the camera covered."""
+    lab8 = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
+    lab = lab8.astype(np.float32)
     lightness = float(np.median(lab[::2, ::2, 0][table.search[::2, ::2] > 0]))
-    gain = lightness / max(1.0, table.empty_lightness)
-    if not LIGHT_RANGE[0] <= gain <= LIGHT_RANGE[1]:
+    if not LIGHT_RANGE[0] <= lightness / max(1.0, table.empty_lightness) <= LIGHT_RANGE[1]:
         return None
-    empty = table.empty_lab * np.float32([gain, 1, 1])
+    empty = table.empty_lab + light_around(lab8, s.surround) - table.empty_around(s.surround)
     diff = lab - empty
     squared = cv2.transform(diff * diff, np.ones((1, 3), np.float32))  # summed over L, a and b
     return ((squared >= s.differ**2) & (table.search > 0)).astype(np.uint8) * 255

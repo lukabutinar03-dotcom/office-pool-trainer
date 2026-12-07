@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 from layout import table_layout
 from options import table_camera_key
-from shots import ShotSettings, find_balls
+from shots import ShotSettings, differs, find_balls
 from table_area import LEARN_SECONDS, LEARN_STEP, TableArea, TableLearner, TableLock
 from test_shots import BOTTOM, FLOOR, LEFT, RED, RIGHT, STILL_BALLS, TOP, WHITE, H, W, table
 from web import parse_args
@@ -292,6 +292,24 @@ def test_a_lighter_or_darker_picture_is_no_balls():
     for gain in (0.85, 1.15):
         frame = np.clip(table(STILL_BALLS).astype(np.float32) * gain, 0, 255).astype(np.uint8)
         assert len(find_balls(frame, ShotSettings(), area)) == 3
+
+
+def test_smooth_changes_in_light_and_colour_leave_the_balls_visible():
+    settings = ShotSettings()
+    area = empty_table()
+    gradient = np.linspace(1, 0, W, dtype=np.float32)[None, :, None]
+    daylight = gradient * np.array([24, 0, 46], dtype=np.float32)
+
+    def relight(frame):
+        lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
+        return cv2.cvtColor(np.clip(lab + daylight, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+    changed = differs(relight(table()), area, settings)
+    assert changed is not None
+    assert not changed[TOP + 20 : BOTTOM - 20, LEFT + 20 : RIGHT - 20].any()
+
+    found = find_balls(relight(table(STILL_BALLS)), settings, area)
+    assert sorted((round(x), round(y)) for x, y in found.centres) == sorted((x, y) for x, y, _ in STILL_BALLS)
 
 
 FRAMES = Path(__file__).parent / "frames"  # pictures from the office table's camera, at the small size

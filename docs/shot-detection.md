@@ -56,10 +56,10 @@ it was replaced by this one.
    `find_shots.py` learns it from the first 10 seconds of the clip, or from `--empty` or `--table`.
 3. **Balls** are what **differs from the empty table** (#55): every pixel is compared with the empty
    table's picture at the same spot, and those at least `--ball-differ` (30, a CIELAB distance) from it are
-   not cloth. The empty table's lightness is first scaled by how much lighter or darker the picture is (the
-   medians over the table), since the camera's exposure changes. The cushions, the dark line under their
-   noses, the pockets and the lamp's light and reflections are all in the empty table's picture, so none of
-   them ever differ from it: no part of the table needs to be left out.
+   marked as candidates. Before comparing, the finder adjusts the empty picture using the change in median
+   colour around each pixel. This compensates for gradual changes across the table from daylight and camera
+   exposure. The empty picture also captures the cushions, the line under their noses and the pockets, so
+   the finder can search those areas too.
 
    That matters at the cushions. The camera sees each ball from above, so a ball lying against a cushion
    shows over the cushion's face, past its nose, and on the long sides past the cloth's edge too, where the
