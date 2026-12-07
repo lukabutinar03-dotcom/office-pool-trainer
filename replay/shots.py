@@ -88,6 +88,9 @@ class ShotSettings:
     differ: float = 30.0
     contrast: float = 35.0  # how far a ball's colour is from the cloth around it (CIELAB distance, 0-255)
     surround: float = 0.06  # how far around a spot the cloth's colour is taken from, as a share of the width
+    # Inside a pocket, small reflections can resemble balls. Require this equivalent diameter
+    # as a share of the playing width for blobs fully contained in a pocket circle.
+    pocket_ball_min: float = 0.024
 
 
 @dataclass(frozen=True)
@@ -241,6 +244,7 @@ def find_balls(
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
+    pocket_min = min(s.pocket_ball_min * cloth_width, largest)
 
     def ball_like(bw: int, bh: int, area: int) -> bool:
         width = np.sqrt(4 * area / np.pi)  # of a circle with the same area
@@ -249,6 +253,12 @@ def find_balls(
             and max(bw, bh) <= s.aspect * min(bw, bh)
             and area >= s.roundness * bw * bh
         )
+
+    def pocket_size_ok(x: int, y: int, mask: np.ndarray, width: float) -> bool:
+        if width >= pocket_min or table.pocket_area is None:
+            return True
+        ys, xs = np.nonzero(mask)
+        return not table.pocket_area[y + ys, x + xs].all()
 
     # Each blob's pixels (a mask over its box) and box, then the balls among them.
     blobs = []
@@ -268,6 +278,9 @@ def find_balls(
                 continue
         mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
         width = np.sqrt(4 * area / np.pi)
+        ok = ball_like(bw, bh, area)
+        if ok and not pocket_size_ok(bx, by, mask, width):
+            continue
         parts = []
         if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
             parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
@@ -275,16 +288,20 @@ def find_balls(
                 ball_like(*cv2.boundingRect(part)[2:], int(part.sum())) for part in parts
             ):
                 parts = []
-        blobs.append((bx, by, mask, width, ball_like(bw, bh, area), parts))
+        blobs.append((bx, by, mask, width, ok, parts))
     single = [width for _, _, _, width, ok, parts in blobs if ok and not parts]
     usual = float(np.median(single)) if single else ball_width
     balls, others = [], []
     for bx, by, mask, _, ok, parts in blobs:
-        if parts and (
-            not usual or all(abs(np.sqrt(4 * int(p.sum()) / np.pi) / usual - 1) <= SPLIT_PIECE for p in parts)
-        ):
-            balls.extend((bx - 1, by - 1, part) for part in parts)
-            continue
+        if parts:
+            kept_parts = []
+            for part in parts:
+                width = np.sqrt(4 * int(part.sum()) / np.pi)
+                if pocket_size_ok(bx - 1, by - 1, part, width):
+                    kept_parts.append((part, width))
+            if not usual or all(abs(width / usual - 1) <= SPLIT_PIECE for _, width in kept_parts):
+                balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
+                continue
         if ok:
             balls.append((bx, by, mask))
         elif max(mask.shape) <= STREAK_LONGEST * largest:

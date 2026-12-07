@@ -126,8 +126,9 @@ class TableArea:
     and the `empty` table's picture (BGR, the small picture's size). Then `search` is where balls are looked
     for (the cloth and `REACH` past it, so a ball over a cushion's face is seen whole), `centres` where a
     ball's centre may be (the playing surface and `REACH` past it: a ball against a cushion has its centre a
-    few pixels either side of the nose), `pocket_margin` where that margin overlaps a pocket, and
-    `empty_lab` the empty table in CIELAB, to compare with."""
+    few pixels either side of the nose), `pocket_area` the calibrated pocket circles, `pocket_margin`
+    where the centre margin outside the playing surface overlaps a pocket, and `empty_lab` the empty
+    table in CIELAB, to compare with."""
 
     def __init__(
         self,
@@ -146,6 +147,7 @@ class TableArea:
         self.empty = empty
         self.centres: np.ndarray | None = None
         self.search: np.ndarray | None = None
+        self.pocket_area: np.ndarray | None = None
         self.pocket_margin: np.ndarray | None = None
         self.empty_lab: np.ndarray | None = None
         self.empty_lightness = 0.0  # the median CIELAB lightness of `empty_lab` on `search`
@@ -168,7 +170,8 @@ class TableArea:
             pocket_area = np.zeros_like(surface)
             for x, y, r in self.pockets:
                 cv2.circle(pocket_area, (round(x), round(y)), round(r), 255, -1)
-            self.pocket_margin = (pocket_area > 0) & (surface == 0) & (self.centres > 0)
+            self.pocket_area = pocket_area > 0
+            self.pocket_margin = self.pocket_area & (surface == 0) & (self.centres > 0)
             self.empty_lab = cv2.cvtColor(empty, cv2.COLOR_BGR2LAB).astype(np.float32)
             self.empty_lightness = float(np.median(self.empty_lab[::2, ::2, 0][self.search[::2, ::2] > 0]))
 

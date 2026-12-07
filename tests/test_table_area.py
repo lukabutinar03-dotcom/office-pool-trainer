@@ -335,6 +335,54 @@ def test_bright_patch_outside_a_pocket_does_not_count_as_a_ball():
     assert len(find_balls(frame, ShotSettings(), area)) == 0
 
 
+def test_small_reflection_changes_inside_pockets_do_not_count_as_balls():
+    surface = np.array([(LEFT, TOP), (RIGHT, TOP), (RIGHT, BOTTOM), (LEFT, BOTTOM)])
+    cloth = surface + np.array([(-8, -8), (8, -8), (8, 8), (-8, 8)])
+    middle, corner = (W // 2, TOP + 1), (RIGHT - 5, TOP + 1)
+    pocket_shapes = [(W // 2, TOP, 16), (RIGHT, TOP, 17)]
+    empty = table()
+    for x, y, radius in pocket_shapes:
+        cv2.circle(empty, (x, y), radius, (4, 4, 4), -1)
+    cv2.circle(empty, corner, 4, (45, 70, 180), -1)
+    area = TableArea(surface, (W, H), pocket_shapes, True, cloth, empty)
+
+    frame = empty.copy()
+    cv2.circle(frame, middle, 5, (9, 18, 167), -1)  # a reflection appears
+    cv2.circle(frame, corner, 4, (4, 4, 4), -1)  # a reflection disappears
+    cv2.circle(frame, (120, 90), 6, WHITE, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(found.centres, [(120, 90)], atol=1)
+
+    # A full-sized ball remains detectable even when its image lies within the pocket circle.
+    occupied = frame.copy()
+    cv2.circle(occupied, middle, 7, RED, -1)
+    found = find_balls(occupied, ShotSettings(), area)
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(120, 90), middle], atol=1)
+
+    # A smaller silhouette that reaches onto the cloth still counts at the pocket rim.
+    rim = (W // 2, TOP + 16)
+    cv2.circle(frame, rim, 5, WHITE, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(120, 90), rim], atol=1)
+
+    # A ball at the rim can touch the reflection and be split from the same foreground blob.
+    touching = (W // 2, TOP + 12)
+    frame = empty.copy()
+    cv2.circle(frame, (120, 90), 8, WHITE, -1)
+    cv2.circle(frame, middle, 5, RED, -1)
+    cv2.circle(frame, touching, 6, WHITE, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(120, 90), touching], atol=1)
+
+    # A short streak inside the pocket can still extend a replay trail.
+    frame = empty.copy()
+    cv2.circle(frame, (120, 90), 6, WHITE, -1)
+    cv2.rectangle(frame, (W // 2 - 6, TOP), (W // 2 + 7, TOP + 5), RED, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(found.centres, [(120, 90)], atol=1)
+    np.testing.assert_allclose(found.streaks, [(W // 2 + 0.5, TOP + 2.5)], atol=1)
+
+
 def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
     # 4 December 2026: 12 balls, eight of them against a cushion or by a pocket. Before #55 the app found 8
     # to 10 of them, the ones against the cushions as dark slivers.

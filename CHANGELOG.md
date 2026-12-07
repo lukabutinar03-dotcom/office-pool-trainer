@@ -101,6 +101,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Small reflections appearing or disappearing inside a pocket no longer count as balls (#67).
 - Keep the cue ball's identity on the virtual table and in replay trails through colour changes and brief
   occlusions (#65).
 - Bright reflections outside the playing surface by a pocket need stronger evidence to count as balls (#60).
