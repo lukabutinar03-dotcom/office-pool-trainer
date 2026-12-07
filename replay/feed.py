@@ -115,6 +115,11 @@ class Feed:
         with self._lock:
             return self._buffer.buffered_seconds(now)
 
+    def clip_frames(self, start: float, end: float) -> list[tuple[float, Frame | bytes]]:
+        """Snapshot buffered frames before the feed can discard them."""
+        with self._lock:
+            return self._history.between(start, end) if self._history is not None else []
+
     def add_frame(self, frame: Frame) -> None:
         """Store one frame from the source. Called by the reader thread; public so it can be tested."""
         frame = self._transform(frame)

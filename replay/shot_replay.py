@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from frames import Frame, decode
+from replay_archive import SavedReplay
 from shots import MAX_FRAME_GAP, Balls, Shot, ShotDetector
 from table_area import TableArea
 from trails import LOST, Trails
@@ -61,6 +62,7 @@ class Playback:
     clip: Clip
     started: float  # when playing started, on the same clock
     cue_tracks: frozenset[int] = frozenset()
+    saved: SavedReplay | None = None
 
     def position(self, now: float) -> float:
         """Seconds into the clip, held at the end once it has played."""
@@ -103,11 +105,16 @@ class ShotReplay:
         self._last: Clip | None = None
         self._playback: Playback | None = None
         self._listeners: list[Callable[[Shot, float], None]] = []
+        self._clip_listeners: list[Callable[[Clip, float], None]] = []
 
     def add_listener(self, listener: Callable[[Shot, float], None]) -> None:
         """Call `listener(shot, now)` whenever a shot ends (the game's turns, see games.py). Both are on this
         replay's clock."""
         self._listeners.append(listener)
+
+    def add_clip_listener(self, listener: Callable[[Clip, float], None]) -> None:
+        """Call a listener for each new clip, including those that do not play automatically."""
+        self._clip_listeners.append(listener)
 
     def on_frame(self, t: float, frame: Frame) -> None:
         """Called by the table feed with every frame and its time."""
@@ -164,7 +171,22 @@ class ShotReplay:
                 listener(shot, now)
             except Exception:
                 log.exception("shot %d: a listener failed", clip.number)  # the replay goes on regardless
+        for listener in self._clip_listeners:
+            try:
+                listener(clip, now)
+            except Exception:
+                log.exception("shot %d: a clip listener failed", clip.number)
         return clip
+
+    def play_saved(self, replay: SavedReplay) -> None:
+        with self._lock:
+            self._playback = Playback(Clip(replay.id, 0.0, replay.duration), self._clock(), saved=replay)
+
+    def saved_frame(self, feed: str, now: float) -> bytes | None:
+        playback = self._playback
+        if playback is None or playback.saved is None or not playback.playing(now):
+            return None
+        return playback.saved.frame(feed, playback.position(now))
 
     def replay_last(self) -> bool:
         """Play the last shot again. False when there has been no shot yet."""
@@ -190,7 +212,7 @@ class ShotReplay:
     def moment(self, now: float) -> tuple[float, float] | None:
         """The start of the clip being shown and the moment of it to show now, or None (see `frame_time`)."""
         playback = self._playback
-        if playback is None:
+        if playback is None or playback.saved is not None:
             return None
         return playback.clip.start, playback.clip.start + playback.position(now)
 
@@ -218,6 +240,8 @@ class ShotReplay:
                 "position": round(playback.position(now), 2),
                 "duration": round(playback.clip.duration, 2),
             }
+            if playback.saved is not None:
+                replay["saved_feeds"] = list(playback.saved.frames)
         return {
             "shots": self._shots,
             "moving": self.detector.moving,

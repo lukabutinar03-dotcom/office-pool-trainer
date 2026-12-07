@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import bisect
 import collections
+from itertools import islice
+from operator import itemgetter
 from typing import Generic, TypeVar
 
 T = TypeVar("T")
@@ -25,6 +27,13 @@ class FrameHistory(Generic[T]):
         """The frame that was the newest at time `t`, or None if `t` is before the oldest frame kept."""
         i = bisect.bisect_right(self._frames, t, key=lambda item: item[0])
         return self._frames[i - 1][1] if i else None
+
+    def between(self, start: float, end: float) -> list[tuple[float, T]]:
+        """Snapshot a clip, including the frame already visible at its start."""
+        key = itemgetter(0)
+        first = max(0, bisect.bisect_right(self._frames, start, key=key) - 1)
+        after = bisect.bisect_right(self._frames, end, key=key)
+        return [(max(t, start), frame) for t, frame in islice(self._frames, first, after)]
 
     def clear(self) -> None:
         self._frames.clear()

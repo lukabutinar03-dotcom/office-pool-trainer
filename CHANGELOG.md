@@ -3,6 +3,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- **Saved replays** on the table screen (#74). Every detected shot is saved automatically under `--data`.
+  The latest 100 replays stay playable after a restart. Saving another replay removes the oldest one.
 - Virtual table on the screen (button *Virtual table*, key `v`): a drawing of the table with the balls the
   app finds on it, each drawn as the ball of the game it is taken for (by its colour, and for pool whether it
   is striped), big enough to read the numbers, with the balls not found in a tray under the table. Updated

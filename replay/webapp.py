@@ -37,6 +37,7 @@ from frames import Frame, as_jpeg, decode
 from game_kinds import GAME_KINDS
 from games import Table
 from layout import CueIdentity, table_layout
+from replay_archive import ReplayArchive
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from store import Store
@@ -199,6 +200,7 @@ def create_app(
     remote_url: str = "http://localhost:8000/",
     wait_longest: float = WAIT_LONGEST,
     sounds: Path | None = None,
+    archive: ReplayArchive | None = None,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops.
 
@@ -208,6 +210,8 @@ def create_app(
     the folder of sound files of your own; without it, the screen only has its own sounds.
     """
     shots = shots or ShotReplay(clock=clock)
+    if archive is not None:
+        shots.add_clip_listener(archive.record)
     window = window if window is not None else ScreenWindow()
     games = games if games is not None else Table(Store(":memory:"), shots)
     qr = qr_svg(remote_url)
@@ -336,6 +340,18 @@ def create_app(
         """Stop the shot replay and go back to live (for a wrong detection)."""
         return {"skipped": shots.skip()}
 
+    @app.get("/api/shots/saved")
+    def saved_replays() -> list[dict]:
+        return archive.list() if archive is not None else []
+
+    @app.post("/api/shots/saved/{replay_id}")
+    def play_saved_replay(replay_id: int) -> dict:
+        replay = archive.load(replay_id) if archive is not None and 0 < replay_id < 2**63 else None
+        if replay is None:
+            raise HTTPException(404, "This replay is no longer available.")
+        shots.play_saved(replay)
+        return {"replaying": True}
+
     @app.post("/api/window/{action}")
     def window_action(action: str, request: Request) -> dict:
         # Only the screen itself, on this PC. The custom header keeps other web pages out: a browser asks
@@ -356,16 +372,21 @@ def create_app(
     @app.get("/stream/{name}/{view}")
     def stream(name: str, view: str) -> StreamingResponse:
         feed = feeds.get(name)
-        if feed is None or view not in VIEWS:
-            raise HTTPException(404)
-
-        def next_item() -> Item | None:
-            now = clock()
-            return pick_item(feed, view, now, shots.frame_time(now))
-
         finish = None
-        if feed is table and view == "shot" and shots.trails is not None:
-            next_item, finish = shot_with_trails(feed, shots, clock)
+        if view == "saved" and name in ("table", "stroke") and archive is not None:
+
+            def next_item() -> Item | None:
+                return shots.saved_frame(name, clock())
+        else:
+            if feed is None or view not in VIEWS:
+                raise HTTPException(404)
+
+            def next_item() -> Item | None:
+                now = clock()
+                return pick_item(feed, view, now, shots.frame_time(now))
+
+            if feed is table and view == "shot" and shots.trails is not None:
+                next_item, finish = shot_with_trails(feed, shots, clock)
         frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE

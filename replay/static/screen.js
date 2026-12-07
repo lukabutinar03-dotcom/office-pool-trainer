@@ -25,9 +25,17 @@ const panels = {
   side: $("#side"),
 };
 const progress = $("#progress");
+const savedDialog = $("#saved-replays");
 
 // What one panel shows for one feed: a stream view or a message, and a caption.
-function feedPanel(feed, status, prefix = "") {
+function feedPanel(feed, status, name) {
+  const prefix = name === "stroke" ? "STROKE  " : "";
+  const replay = shotReplay(status);
+  if (replay && replay.saved_feeds) {
+    return replay.saved_feeds.includes(name)
+      ? { view: "saved", caption: `${prefix}SAVED REPLAY #${replay.shot}`, color: "replay" }
+      : { view: null, caption: "" };
+  }
   if (!feed || !feed.connected) {
     return { view: null, message: "NO SIGNAL", caption: prefix.trim(), color: "muted" };
   }
@@ -40,7 +48,6 @@ function feedPanel(feed, status, prefix = "") {
     // The replay stream sends the live picture until the buffer is full, then switches by itself.
     return { view: "replay", caption: `${prefix}LIVE - replay starts in ${remaining} s`, color: "live" };
   }
-  const replay = shotReplay(status);
   if (replay) {
     return { view: "shot", caption: `${prefix}REPLAY  shot ${replay.shot}`, color: "replay" };
   }
@@ -77,15 +84,14 @@ function show(el, name, p) {
 
 function render(status) {
   const { feeds } = status;
-  const main = mode.view === "virtual" ? virtualPanel(feeds.table) : feedPanel(feeds.table, status);
+  const replay = shotReplay(status);
+  const main = mode.view === "virtual" ? virtualPanel(feeds.table) : feedPanel(feeds.table, status, "table");
   show(panels.main, "table", main);
   virtual.hidden = mode.view !== "virtual";
 
-  const hasStroke = "stroke" in feeds;
+  const hasStroke = replay?.saved_feeds ? replay.saved_feeds.includes("stroke") : "stroke" in feeds;
   panels.side.hidden = !hasStroke;
-  if (hasStroke) {
-    show(panels.side, "stroke", feedPanel(feeds.stroke, status, "STROKE  "));
-  }
+  show(panels.side, "stroke", hasStroke ? feedPanel(feeds.stroke, status, "stroke") : { view: null, caption: "" });
 
   // In fixed delay the table always shows the past, so a live corner lets players line up the next shot. A
   // shot replay is short and the players watch it, so it gets the whole picture.
@@ -552,6 +558,51 @@ async function shotCommand(action) {
   }
 }
 
+const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+
+async function openSavedReplays() {
+  const message = savedDialog.querySelector("[role=status]");
+  const list = savedDialog.querySelector("ul");
+  list.replaceChildren();
+  message.textContent = "Loading saved replays…";
+  savedDialog.showModal();
+  try {
+    const response = await fetch("/api/shots/saved", { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const replays = await response.json();
+    message.textContent = replays.length ? "" : "No saved replays yet.";
+    for (const replay of replays) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      const date = savedDate.format(replay.recorded_at * 1000);
+      button.textContent = `#${replay.id} · ${date} · ${replay.duration.toFixed(1)} s`;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const result = await fetch(`/api/shots/saved/${replay.id}`, { method: "POST" });
+          if (result.status === 404) {
+            item.remove();
+            message.textContent = "That replay is no longer available.";
+            return;
+          }
+          if (!result.ok) throw new Error();
+          setMode("shots");
+          savedDialog.close();
+        } catch {
+          message.textContent = "Could not play this replay. Try again.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+      item.append(button);
+      list.append(item);
+    }
+  } catch {
+    message.textContent = "Could not load saved replays.";
+  }
+}
+
 // --- Controls: a bar that always shows above the pictures. The mouse pointer shows when someone moves the
 // mouse and hides again by itself. Kiosk mode has no title bar, so Minimise and Close ask the app to do it
 // (see window.py).
@@ -577,6 +628,9 @@ function setMode(action) {
       mode.view = "shots";
       shotCommand("replay");
       break;
+    case "saved-replays":
+      openSavedReplays();
+      return true;
     case "skip":
       shotCommand("skip");
       return true;
@@ -660,6 +714,7 @@ document.addEventListener("pointerdown", showPointer);
 const KEYS = { a: "shots", d: "delay", l: "live", v: "virtual", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
+  if (savedDialog.open) return;
   const key = event.key.toLowerCase();
   if (key in KEYS) {
     if (key === " ") event.preventDefault(); // space would also press the focused button
