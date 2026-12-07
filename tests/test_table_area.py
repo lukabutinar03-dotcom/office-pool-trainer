@@ -322,6 +322,19 @@ def test_smooth_changes_in_light_and_colour_leave_the_balls_visible():
 FRAMES = Path(__file__).parent / "frames"  # pictures from the office table's camera, at the small size
 
 
+def test_bright_patch_outside_a_pocket_does_not_count_as_a_ball():
+    surface = np.array([(LEFT, TOP), (RIGHT, TOP), (RIGHT, BOTTOM), (LEFT, BOTTOM)])
+    cloth = surface + np.array([(-8, -8), (8, -8), (8, 8), (-8, 8)])
+    reflection = (LEFT - 4, BOTTOM - 10)
+    empty = table()
+    cv2.circle(empty, reflection, 5, (58, 12, 0), -1)
+    area = TableArea(surface, (W, H), [(LEFT, BOTTOM, 17)], True, cloth, empty)
+
+    frame = empty.copy()
+    cv2.circle(frame, reflection, 5, (172, 168, 26), -1)
+    assert len(find_balls(frame, ShotSettings(), area)) == 0
+
+
 def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
     # 4 December 2026: 12 balls, eight of them against a cushion or by a pocket. Before #55 the app found 8
     # to 10 of them, the ones against the cushions as dark slivers.

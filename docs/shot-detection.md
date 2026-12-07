@@ -72,7 +72,8 @@ it was replaced by this one.
    width past it (`REACH` in `replay/table_area.py`, about 6 pixels), so such a ball is found whole. Its
    centre must lie on the playing surface or within that much of it: a ball against a cushion has its centre
    a few pixels either side of the nose, while a hand, the chalk or the cue resting on a cushion or the rail
-   is further out.
+   is further out. In the margin outside the playing surface at a pocket, a candidate needs to darken
+   the background or have stronger colour contrast. This helps reject reflections on the exposed pocket edge.
 
    Balls are the patches of such pixels as wide as a ball (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the
    cloth's width), round or oval and mostly filled. `--straighten` stretches the picture towards its edges,
@@ -209,6 +210,8 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
   limits above)? A different camera height changes the ball size: adjust `--ball-min` and `--ball-max`.
 - **A ball with the wrong number, or a "?", on the virtual table:** the balls are told apart by colour and by
   how much of them is white (`replay/layout.py`), against the usual colours of a set (`replay/game_kinds.py`).
+  The app also checks the centre of a mostly white ball, where shadows and reflected colours at its edge
+  are less likely to affect the cue-ball match.
   The camera sees colours a little differently; if a ball is often taken for another, adjust its colour in
   `game_kinds.py` to the one the camera sees (`/api/layout` gives each ball's measured `colour`).
 - **Replays of nothing (no ball moved):** something is found as a ball and jitters: look on `/api/layout`

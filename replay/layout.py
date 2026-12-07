@@ -27,7 +27,10 @@ from shots import Balls, ShotSettings, find_balls, shrink
 from table_area import TableArea
 
 OUTLINE_DETAIL = 0.005  # how closely the cloth's outline follows its edge, as a share of its length
-BALL_CORE = 0.42  # the share of a ball's width, round its centre, that is measured (not its blurry edge)
+BALL_CORE = 0.42  # fraction of a ball's width used as the sampling radius
+CUE_CORE = 0.18  # smaller radius to check the cue ball's centre when its edge is discoloured
+CUE_CORE_WHITE = 0.65
+CUE_MIN_WHITE = 0.45  # require white beyond the centre as well, so a small highlight cannot decide
 WHITE_SATURATION = 70  # 0-255: a pixel this grey or greyer ...
 WHITE_VALUE = 150  # ... and this bright or brighter is white
 COLOURED_LEAST = 0.15  # the least share of coloured pixels that gives a ball its colour (else it is white)
@@ -56,21 +59,24 @@ def css_to_bgr(colour: str) -> np.ndarray:
     return np.array([int(colour[5:7], 16), int(colour[3:5], 16), int(colour[1:3], 16)], np.uint8)
 
 
-def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.ndarray, float]:
-    """A ball's colour (BGR) and the share of it that is white, from the pixels within `radius` of (x, y)."""
+def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.ndarray, float, float]:
+    """A ball's colour (BGR) and its white share over the sample and in its centre."""
     h, w = frame.shape[:2]
     x0, x1 = max(0, int(x - radius)), min(w, int(x + radius) + 2)
     y0, y1 = max(0, int(y - radius)), min(h, int(y + radius) + 2)
     ys, xs = np.mgrid[y0:y1, x0:x1]
-    pixels = frame[y0:y1, x0:x1][(xs - x) ** 2 + (ys - y) ** 2 <= radius**2]
+    distance = (xs - x) ** 2 + (ys - y) ** 2
+    sample = distance <= radius**2
+    pixels = frame[y0:y1, x0:x1][sample]
     if not len(pixels):
-        return np.zeros(3), 0.0
+        return np.zeros(3), 0.0, 0.0
     hsv = cv2.cvtColor(pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
     white = (hsv[:, 1] <= WHITE_SATURATION) & (hsv[:, 2] >= WHITE_VALUE)
     share = float(white.mean())
     coloured = pixels[~white]
     colour = np.median(coloured if len(coloured) >= COLOURED_LEAST * len(pixels) else pixels, axis=0)
-    return colour, share
+    core = white[distance[sample] <= (radius * CUE_CORE / BALL_CORE) ** 2]
+    return colour, share, float(core.mean()) if core.size else 0.0
 
 
 def pattern(ball: BallType) -> str:
@@ -78,7 +84,7 @@ def pattern(ball: BallType) -> str:
 
 
 def tell_balls(
-    colours: np.ndarray, whites: np.ndarray, kind: GameKind
+    colours: np.ndarray, whites: np.ndarray, kind: GameKind, core_whites: np.ndarray | None = None
 ) -> tuple[list[BallType | None], list[str]]:
     """Which ball of `kind`'s set each ball found is (None when none is near enough), and the names of the
     balls of the set left over, one name per ball (so snooker's reds can be there several times)."""
@@ -92,6 +98,13 @@ def tell_balls(
         np.abs(whites[:, None] - np.array([WHITE_SHARE[pattern(t)] for t in types])[None, :]) / WHITE_SCALE
     )
     costs = colour_gap + white_gap
+    if core_whites is not None:
+        # The outer pixels of a cue ball may pick up the colour of the cloth or cushion. A
+        # predominantly white centre is independent evidence, while stripes still compete on colour.
+        cue_column = np.array([ball.cue for ball in types])
+        white_core = (whites >= CUE_MIN_WHITE) & (core_whites >= CUE_CORE_WHITE)
+        cue_cost = np.where(white_core, 1 - core_whites, np.inf)
+        costs[:, cue_column] = np.minimum(costs[:, cue_column], cue_cost[:, None])
     left = [t.count for t in types]
     told: list[BallType | None] = [None] * len(colours)
     for i, j in zip(*np.unravel_index(np.argsort(costs, axis=None), costs.shape), strict=True):
@@ -122,9 +135,12 @@ def ball_layout(
     measured = [
         measure_ball(frame, x * scale, y * scale, BALL_CORE * balls.width * scale) for x, y in balls.centres
     ]
-    colours = np.array([c for c, _ in measured]).reshape(-1, 3)
-    whites = np.array([w for _, w in measured])
-    told, missing = tell_balls(colours, whites, kind) if kind is not None else ([None] * len(balls), [])
+    colours = np.array([colour for colour, _, _ in measured]).reshape(-1, 3)
+    whites = np.array([white for _, white, _ in measured])
+    core_whites = np.array([core for _, _, core in measured])
+    told, missing = (
+        tell_balls(colours, whites, kind, core_whites) if kind is not None else ([None] * len(balls), [])
+    )
     found = []
     for (x, y), colour, white, ball in zip(balls.centres, colours, whites, told, strict=True):
         found.append(
