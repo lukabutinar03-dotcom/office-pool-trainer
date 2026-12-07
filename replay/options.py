@@ -151,11 +151,11 @@ SHOT_OPTIONS = [
         " learnt",
     ),
     (
-        "--ball-nose",
-        "nose",
+        "--ball-differ",
+        "differ",
         float,
-        "on the table learnt, how far inside the cushions' noses a ball's centre must be, as a share of the"
-        " playing surface's width",
+        "on the table learnt, how far a ball's colour must be from the empty table's at the same spot"
+        " (CIELAB distance, 0-255 scale)",
     ),
 ]
 
@@ -204,8 +204,8 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
         p.error("--cloth-hue must be 0 to 90")
     if not 0 <= args.ball_edge < 0.5:
         p.error("--ball-edge must be 0 to 0.5")
-    if not 0 <= args.ball_nose < 0.5:
-        p.error("--ball-nose must be 0 to 0.5")
+    if args.ball_differ <= 0:
+        p.error("--ball-differ must be more than 0")
     if args.ball_aspect < 1:
         p.error("--ball-aspect must be at least 1")
     if args.ball_contrast <= 0:

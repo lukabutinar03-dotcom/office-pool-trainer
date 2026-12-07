@@ -30,44 +30,67 @@ it was replaced by this one.
    either stretch or both, the one with the fewest edge points outside it is the side. The corners are where
    the sides cross.
 
-   That table takes in the cushions where their faces look like cloth, and a cushion's face and the dark line
-   under its nose stand out from the playing cloth, so balls lying against a cushion joined them into long
-   strips that were thrown out as not balls (#48). So balls are looked for only on the **playing surface**,
-   inside the cushions' noses: on the table's average brightness over the same 10 seconds, each side moves in
-   past the last pixels darker than the cloth beside it (0.85 of its brightness, looked for in the outer 8 %
-   of the width). It is a rectangle, as on a real table. The **pockets** are cut out of it where they really
-   are: at each corner and halfway along each long side, the pocket's hole (darker than 0.4 of the cloth's
-   brightness, within 6 % of the width) is looked for on that average picture, and a circle round that place
-   is cut out as far as the hole reaches into the surface, plus 2 pixels for its blurred edge. Everything
-   outside the surface (cushions, rails, pockets, floor, people around the table) is ignored from then on. A
-   patch smaller than a fifth of the picture, or nearly all of it (a dark or covered camera), one whose
-   straight sides don't fit it, or a surface less than three quarters of the table (the noses were not found)
-   is no table, and the app looks again.
+   Inside that table is the **playing surface**, inside the cushions' noses: on the table's average
+   brightness over the same 10 seconds, each side moves in past the last pixels darker than the cloth beside
+   it (0.85 of its brightness, looked for in the outer 8 % of the width). It is a rectangle, as on a real
+   table. The **pockets** are found where they really are: at each corner and halfway along each long side,
+   the pocket's hole (darker than 0.4 of the cloth's brightness, within 6 % of the width) is looked for on that
+   average picture. The virtual table draws the surface and its pockets. A patch smaller than a fifth of the
+   picture, or nearly all of it (a dark or covered camera), one whose straight sides don't fit it, or a surface
+   less than three quarters of the table (the noses were not found) is no table, and the app looks again.
 
-   The table is saved in `table.json` in the `--data` folder, with the size of the small picture and the
-   camera options that shape the picture (`--width`, `--height`, `--rotate`, `--crop`, `--straighten`,
-   `--lens-focal`, `--lens-centre`, `--tilt`, `--shot-width`), and used again on every start, so a restart or
-   a deploy doesn't learn it again. When one of those options changes, it is learnt again by itself. **If the
-   camera itself is moved, delete `table.json`**: the app learns the table again when it next starts (on the
-   table PC, restart the app task). Until the table is learnt, balls are looked for on the table as it looks
-   in each frame. `find_shots.py` learns it from the first 10 seconds of the clip.
-3. **Balls** stand out from the cloth around them: every pixel is compared with the typical colour (the
-   median) of a square `--ball-surround` wide (6 % of the picture's width, several balls wide) around it,
-   and those at least `--ball-contrast` (35, a CIELAB distance) from it are not cloth. Outside the table
-   counts as the cloth's average colour here, so the cloth along a cushion or a pocket, whose square is half
-   rail, does not stand out. So a part of the cloth
-   that is brighter, darker or a different shade than the middle still counts as cloth, and a ball on it
-   still stands out. On the playing surface its outermost 1.5 pixels are left out: the dark line under a
-   cushion's nose blurs into them, and where two sides meet near a pocket it was found as a ball. Balls are
-   the patches of such pixels as wide as a ball
-   (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the cloth's width), round or oval and mostly filled.
-   `--straighten` stretches the picture towards its edges, so a ball near a cushion looks like an oval up to
-   about 1.8 times as wide as tall; `--ball-aspect` (2.2) is the most a ball may be. On the playing surface a
-   ball's centre must be at least `--ball-nose` (0.6 % of its width, about 2 pixels) inside its edge: a ball
-   against a cushion lies partly under the nose as the camera sees it, its centre some 4 pixels in. Until the
-   table is learnt, it must be at least `--ball-edge` (2 % of the cloth's width) from the cloth's edge, so the
-   cushions and pockets don't count. A cue or an arm over the cloth is long and thin, so it is not a
-   ball; a hand covering a ball hides it, which is not movement either.
+   The learner also keeps the **empty table's picture**: the median of the same 20 pictures, pixel by pixel,
+   so someone walking past is not in it. Balls are what differs from it (step 3). A ball left lying on the
+   cloth while the table is learnt would be part of that picture, so spots that stand out from the cloth around
+   them (as in step 3 before #55) are filled in with that cloth. Along the cushions that can't be done, since
+   the cushions stand out themselves, so **keep the table clear while it is learnt**, at least by the cushions.
+   If the empty picture is too dark, the app keeps trying to learn the table once the lamp is on.
+
+   The table is saved in `table.json` in the `--data` folder, and the empty table's picture next to it in
+   `table-empty.png`, with the size of the small picture and the camera options that shape the picture
+   (`--width`, `--height`, `--rotate`, `--crop`, `--straighten`, `--lens-focal`, `--lens-centre`, `--tilt`,
+   `--shot-width`), and used again on every start, so a restart or a deploy doesn't learn it again. When one
+   of those options changes, or `table-empty.png` is missing (a `table.json` saved before #55), it is learnt
+   again by itself. **If the camera itself is moved, or the light over the table changes for good, delete
+   `table.json`**: the app learns the table again when it next starts (on the table PC, restart the app task,
+   with the table clear). Until the table is learnt, balls are found as in each frame (see step 3).
+   `find_shots.py` learns it from the first 10 seconds of the clip, or from `--empty` or `--table`.
+   An explicit reference must match the clip's frame dimensions after cropping, rotation and resizing.
+3. **Balls** are what **differs from the empty table** (#55): every pixel is compared with the empty
+   table's picture at the same spot, and those at least `--ball-differ` (30, a CIELAB distance) from it are
+   marked as candidates. The finder subtracts the median colour difference in each pixel's neighbourhood
+   before applying that threshold. This compensates for gradual changes across the table from daylight and camera
+   exposure. The empty picture also captures the cushions, the line under their noses and the pockets, so
+   the finder can search those areas too.
+
+   That matters at the cushions. The camera sees each ball from above, so a ball lying against a cushion
+   shows over the cushion's face, past its nose, and on the long sides past the cloth's edge too, where the
+   face is in shadow and not cloth. Before #55 balls were looked for on the playing surface only (a cushion's
+   face and the dark line under it stood out from the cloth, #48), so of a ball against a cushion only its
+   inner, shadowed sliver was found: dark even for the cue ball, coming and going with the light, and making
+   shots out of nothing. Now balls are looked for on the whole table as the camera sees it and 1.5 % of its
+   width past it (`REACH` in `replay/table_area.py`, about 6 pixels), so such a ball is found whole. Its
+   centre must lie on the playing surface or within that much of it: a ball against a cushion has its centre
+   a few pixels either side of the nose, while a hand, the chalk or the cue resting on a cushion or the rail
+   is further out.
+
+   Balls are the patches of such pixels as wide as a ball (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the
+   cloth's width), round or oval and mostly filled. `--straighten` stretches the picture towards its edges,
+   so a ball near a cushion looks like an oval up to about 1.8 times as wide as tall; `--ball-aspect` (2.2) is
+   the most a ball may be. **Balls touching** make one patch: one more than 1.25 times as wide as the other
+   balls, or not ball-shaped, and at most four balls big, is cut into its balls where it is narrowest (each
+   ball's middle is where the patch is at least 0.8 of its widest from its edge; every pixel goes to the
+   nearest middle). Each piece must be a ball as wide as the others, give or take 30 %, or the patch is left
+   whole. A cue or an arm over the cloth is long and thin or much bigger, so it is not a ball; a hand covering
+   a ball hides it, which is not movement either.
+
+   Until the table is learnt, there is no empty table to compare with, so balls are what **stands out from
+   the cloth around them**: every pixel is compared with the typical colour (the median) of a square
+   `--ball-surround` wide (6 % of the picture's width, several balls wide) around it, and those at least
+   `--ball-contrast` (35) from it are not cloth. Outside the table counts as the cloth's average colour here,
+   so the cloth along a cushion or a pocket, whose square is half rail, does not stand out. A ball's centre
+   must be at least `--ball-edge` (2 % of the cloth's width) from the cloth's edge, so the cushions and
+   pockets don't count.
 4. **Moving:** every ball is paired with the nearest ball in the previous frame and in the frame
    `--shot-gap` earlier (0.3 s), when each is the other's nearest. A ball has moved if its centre moved at
    least `--shot-move` ball widths (0.15) and at most 2 ball widths in one frame (a bigger jump is two
@@ -122,19 +145,30 @@ kept as long as the pictures (`--history`).
 
 ## What fools it
 - **Balls hidden for a moment.** A player's arm or body over a ball hides it; when it shows again in the
-  same place it has not moved. Two balls touching look like one larger patch and may not count until they
-  part. A ball that rolls under an arm is lost for those frames, and the shot may end early if it stays
+  same place it has not moved. Two balls touching are cut apart where the patch is narrowest; balls frozen
+  together at an angle with their shadows can make an even sausage with no narrow part, which is left whole
+  and counts as no ball until they part. A rack is far too big to cut and counts as no balls. A ball that rolls under an arm is lost for those frames, and the shot may end early if it stays
   hidden for longer than `--shot-still`.
 - **Racking and placing balls by hand** move balls too. Racking takes longer than `--shot-longest` and is
   ignored; putting the cue ball back on the spot is a short "shot" and gets a short replay.
-- **Shadows.** Cloth in a deep shadow (under someone leaning over the table) can be darker than
-  `--cloth-shadow` and leave a hole that looks like a ball. Lower it if that happens.
+- **Shadows.** Someone leaning over the table casts a shadow that differs from the empty table. It is much
+  bigger than a ball, so it is no ball, but a ball inside it joins it and is lost for those frames.
+- **The lamp off.** A picture less than half or more than twice as light as the empty table (the lamp over
+  the table off at night, the camera covered) has no balls at all. If the live picture stays more than twice
+  as bright for a full learning window, the app learns a new reference. Keep the table clear when turning
+  the lamp on after a dim calibration.
+- **The light changes for good** (a lamp replaced, daylight on the cloth): the empty table's picture no
+  longer matches, and parts of the cloth differ from it. Patches as big as the change are no balls, but if
+  balls are found where there are none (`/api/layout`), delete `table.json` and restart with the table
+  clear.
 - **A different cloth colour or a camera that sees beyond the table.** The cloth colour comes from the middle
   of the picture, so cut the picture down to the table with `--crop`; the middle must be cloth.
 - **A table learnt wrong.** If something lay over the table for most of the 10 seconds it was learnt in (a
   cover, someone leaning across it), the virtual table (key `v`) shows the cloth's outline cut short. A dark
-  ball lying in a pocket's mouth the whole time makes that pocket's hole bigger. Delete `table.json` in the
-  `--data` folder and restart the app with the table clear.
+  ball lying in a pocket's mouth the whole time makes that pocket's hole bigger. A ball left against a
+  cushion is in the empty table's picture: it is not found, and once it is moved its old spot is found as a
+  still ball, until the table is learnt again. Delete
+  `table.json` in the `--data` folder and restart the app with the table clear.
 
 Skip and replay-last-shot cover the mistakes.
 
@@ -144,6 +178,15 @@ table), then run:
 
 ```
 python replay/find_shots.py table-clip.mp4 --crop 200,40,1520,1000
+```
+
+Balls are found by comparing with the empty table, so the clip must start with 10 seconds of the empty
+table, or give one: `--empty empty-clip.mp4` (filmed the same way), or `--table` with the `table.json` the app
+learnt (with `table-empty.png` next to it) for a clip recorded from the app's own stream. A clip recorded from
+`/stream/table/live` is already cropped and straightened, so it needs no `--crop`:
+
+```
+python replay/find_shots.py real-play.avi --table C:\apps\office-pool-trainer\data\table.json
 ```
 
 It reads the clip as fast as it can and prints every shot it finds, when it was found and what would be
@@ -160,16 +203,17 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 
 - **Fewer balls found than are on the table:** look at where they are. The screen's virtual table (key `v`)
   shows which ones on the running app: it draws only the balls that are found, and the table as locked, and
-  puts the balls of the game that were not found in a tray under the table. Balls that touch are found as one
-  patch, which is not a ball, so a rack shows up empty until the balls are apart. Near a cushion: lower
-  `--ball-nose`. Balls of a colour close to the cloth's: lower `--ball-contrast`. A different camera height
-  changes the ball size: adjust `--ball-min` and `--ball-max`.
+  puts the balls of the game that were not found in a tray under the table. A rack is one patch, which is
+  not a ball, so it shows up empty until the balls are apart. Balls of a colour close to the cloth's: lower
+  `--ball-differ`. A ball against a cushion not found: was the table learnt with it lying there (see the
+  limits above)? A different camera height changes the ball size: adjust `--ball-min` and `--ball-max`.
 - **A ball with the wrong number, or a "?", on the virtual table:** the balls are told apart by colour and by
   how much of them is white (`replay/layout.py`), against the usual colours of a set (`replay/game_kinds.py`).
   The camera sees colours a little differently; if a ball is often taken for another, adjust its colour in
   `game_kinds.py` to the one the camera sees (`/api/layout` gives each ball's measured `colour`).
-- **Replays of nothing (no ball moved):** something on the cloth edge or a shadow is found as a ball and
-  jitters. Raise `--ball-contrast`, `--shot-jitter` (if it jitters slowly) or `--ball-nose`.
+- **Replays of nothing (no ball moved):** something is found as a ball and jitters: look on `/api/layout`
+  for a ball where there is none. Raise `--ball-differ` or `--shot-jitter` (if it jitters slowly), or learn
+  the table again if the light has changed.
 - **Shots missing, or ending while a ball still creeps:** lower `--shot-move`, or raise `--shot-gap`.
 - **Two shots merged into one:** lower `--shot-still`.
 - **One shot cut in two (a slow ball that nearly stopped):** raise `--shot-still`.
