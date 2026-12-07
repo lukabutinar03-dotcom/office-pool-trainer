@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 from frames import Frame
-from table_area import TableArea, TableLock
+from table_area import MAX_LIGHT_RATIO, TableArea, TableLock
 
 MAX_FRAME_GAP = 1.0  # seconds without frames (a camera reconnecting) that start detection afresh
 MAX_JUMP = (
@@ -44,7 +44,7 @@ MAX_JUMP = (
 )
 # On the table learnt, a picture this much darker or lighter than the empty table (its median lightness) is
 # not the table as it is played on (the lamp off at night, the camera covered), and has no balls.
-LIGHT_RANGE = (0.5, 2.0)
+LIGHT_RANGE = (0.5, MAX_LIGHT_RATIO)
 # Two or more balls touching are one blob. A blob with enough area for two balls is checked for multiple
 # cores, even if its outline also fits the size and shape of a single ball. Each ball's
 # core is where the blob is at least CORE of its widest from its edge (the middle of a ball; where two touch

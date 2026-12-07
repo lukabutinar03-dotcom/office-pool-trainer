@@ -365,3 +365,24 @@ def test_calibration_rejects_a_dark_reference_and_recovers_when_the_lamp_comes_o
     # A previous version could have saved a dark reference alongside valid geometry.
     assert cv2.imwrite(str(tmp_path / "table-empty.png"), dark)
     assert TableLock(settings, path, CAMERA).area is None
+
+
+def test_live_calibration_recovers_when_the_table_stays_brighter(tmp_path):
+    settings = ShotSettings()
+    path = tmp_path / "table.json"
+    empty = cv2.imread(str(FRAMES / "empty-table.png"))
+    dim = (empty * 0.45).astype(np.uint8)
+    assert learn(TableLock(settings, path, CAMERA), [dim] * 20) is not None
+    lock = TableLock(settings, path, CAMERA)
+    original = lock.area
+
+    assert learn(lock, [empty] * 19, start=LEARN_SECONDS) is original
+    assert lock.update(2 * LEARN_SECONDS, dim) is original
+    assert learn(lock, [empty] * 19, start=3 * LEARN_SECONDS) is original
+    refreshed = lock.update(3 * LEARN_SECONDS + 19 * LEARN_STEP, empty)
+    assert refreshed is not original
+
+    occupied = cv2.imread(str(FRAMES / "balls-by-the-cushions.png"))
+    reloaded = TableLock(settings, path, CAMERA).area
+    assert reloaded is not None
+    assert len(find_balls(occupied, settings, reloaded)) == 12

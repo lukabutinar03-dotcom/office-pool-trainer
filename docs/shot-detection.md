@@ -55,6 +55,7 @@ it was replaced by this one.
    `table.json`**: the app learns the table again when it next starts (on the table PC, restart the app task,
    with the table clear). Until the table is learnt, balls are found as in each frame (see step 3).
    `find_shots.py` learns it from the first 10 seconds of the clip, or from `--empty` or `--table`.
+   An explicit reference must match the clip's frame dimensions after cropping, rotation and resizing.
 3. **Balls** are what **differs from the empty table** (#55): every pixel is compared with the empty
    table's picture at the same spot, and those at least `--ball-differ` (30, a CIELAB distance) from it are
    marked as candidates. The finder subtracts the median colour difference in each pixel's neighbourhood
@@ -153,7 +154,9 @@ kept as long as the pictures (`--history`).
 - **Shadows.** Someone leaning over the table casts a shadow that differs from the empty table. It is much
   bigger than a ball, so it is no ball, but a ball inside it joins it and is lost for those frames.
 - **The lamp off.** A picture less than half or more than twice as light as the empty table (the lamp over
-  the table off at night, the camera covered) has no balls at all.
+  the table off at night, the camera covered) has no balls at all. If the live picture stays more than twice
+  as bright for a full learning window, the app learns a new reference. Keep the table clear when turning
+  the lamp on after a dim calibration.
 - **The light changes for good** (a lamp replaced, daylight on the cloth): the empty table's picture no
   longer matches, and parts of the cloth differ from it. Patches as big as the change are no balls, but if
   balls are found where there are none (`/api/layout`), delete `table.json` and restart with the table

@@ -54,8 +54,18 @@ def find_shots(
     number of balls found and of balls that moved. `table` is the table locked in place, if not learnt from
     the first frames."""
     detector = ShotDetector(settings, table)
+    reference = table.area if table is not None else None
     shots, counts = [], []
     for i, frame in enumerate(frames):
+        if reference is not None:
+            frame = shrink(frame, settings.width)
+            if not reference.fits(frame):
+                height, width = frame.shape[:2]
+                expected_width, expected_height = reference.size
+                raise OSError(
+                    f"clip frame is {width}x{height} at detection size, but the supplied calibration is "
+                    f"{expected_width}x{expected_height}; check the crop, rotation and --shot-width"
+                )
         t = i / fps
         shot = detector.update(t, frame)
         counts.append((detector.balls, detector.moving_balls))

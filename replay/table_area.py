@@ -91,6 +91,8 @@ SMALLEST_SURFACE = (
 REACH = 0.015
 # Minimum median lightness on the table (OpenCV's 0–255 Lab L channel) for an empty reference.
 MIN_EMPTY_LIGHTNESS = 64
+# Above this ratio the reference is too dim for the current lighting.
+MAX_LIGHT_RATIO = 2.0
 
 
 def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -452,6 +454,7 @@ class TableLock:
         self.path = path
         self.camera = camera
         self._learner = TableLearner(settings)
+        self._learning_brighter = False
         self.area: TableArea | None = self._load()
 
     @classmethod
@@ -522,14 +525,31 @@ class TableLock:
         area = self.area
         if area is not None:
             if area.fits(small):
-                return area
-            log.info("table: the picture is now %dx%d, not %dx%d; learning the table again",
-                     small.shape[1], small.shape[0], *area.size)  # fmt: skip
-            self.area = None
+                if self.path is None or not self._too_bright(small, area):
+                    if self._learning_brighter:
+                        self._learner.reset()
+                        self._learning_brighter = False
+                    return area
+                if not self._learning_brighter:
+                    log.info("table: the reference is too dim; learning again if the brighter light stays")
+                    self._learning_brighter = True
+            else:
+                log.info("table: the picture is now %dx%d, not %dx%d; learning the table again",
+                         small.shape[1], small.shape[0], *area.size)  # fmt: skip
+                self._learner.reset()
+                self._learning_brighter = False
+                self.area = None
         area = self._learner.add(t, small)
         if area is not None:
             self.area = area
+            self._learning_brighter = False
             self._save(area)
             where = f", saved in {self.path} (delete it if the camera is moved)" if self.path else ""
             log.info("table: learnt and locked in place, box %s%s", area.box, where)
         return self.area
+
+    @staticmethod
+    def _too_bright(small: np.ndarray, area: TableArea) -> bool:
+        sampled = cv2.cvtColor(small[::2, ::2], cv2.COLOR_BGR2LAB)
+        lightness = np.median(sampled[..., 0][area.search[::2, ::2] > 0])
+        return lightness > MAX_LIGHT_RATIO * area.empty_lightness

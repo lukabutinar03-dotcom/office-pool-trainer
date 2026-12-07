@@ -57,6 +57,19 @@ def test_the_table_is_learnt_from_a_clip_of_the_empty_table():
     assert learn_table((table() for _ in range(5 * 15)), 15, ShotSettings()) is None  # too short
 
 
+def test_clip_analysis_rejects_a_mismatched_calibration():
+    from test_shots import table
+
+    settings = ShotSettings()
+    empty = table()
+    lock = learn_table([empty] * 22, 2, settings)
+    assert lock is not None
+    calibration = lock.area
+    with pytest.raises(OSError, match="but the supplied calibration is"):
+        find_shots([empty, empty[:-20]], 2, settings, lock)
+    assert lock.area is calibration
+
+
 def test_the_table_comes_from_an_empty_clip_or_the_apps_file_not_both():
     assert parse_args(["clip.mp4", "--table", "data/table.json"]).table == "data/table.json"
     assert parse_args(["clip.mp4", "--empty", "empty.mp4"]).empty == "empty.mp4"
