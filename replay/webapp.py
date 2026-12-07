@@ -213,7 +213,7 @@ def create_app(
     qr = qr_svg(remote_url)
     feeds = {f.name: f for f in (table, stroke) if f is not None}
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
-    static_files = {p.name for p in STATIC.iterdir() if p.is_file()}
+    static_files = {p.name: p for p in STATIC.iterdir() if p.is_file()}
     interval = 1.0 / (2 * max(1, fps))  # look twice per camera frame, so frames go out with little delay
     looked: dict = {"at": None, "found": {}}
 
@@ -245,9 +245,10 @@ def create_app(
 
     @app.get("/static/{name}", include_in_schema=False)
     def static(name: str) -> FileResponse:
-        if name not in static_files:
+        path = static_files.get(name)
+        if path is None:
             raise HTTPException(404)
-        return FileResponse(STATIC / name, headers=NO_CACHE)
+        return FileResponse(path, headers=NO_CACHE)
 
     @app.get("/api/status")
     def status() -> dict:
