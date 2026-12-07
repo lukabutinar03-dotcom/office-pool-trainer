@@ -1,25 +1,17 @@
-/* Table screen. Sizes are in vh so the screen looks the same on any monitor. Colours match screen.py. */
+/* Keep the camera and scoreboard visible together on the table display. */
 :root {
-  --bg: #000;
-  --replay: rgb(255 170 0);
-  --live: rgb(60 220 60);
-  --muted: rgb(150 150 150);
-  --label-bg: rgb(0 0 0 / 0.85);
-  --panel: #0c0e0d;
-  --raise: #171a18;
-  --text-strong: #f1f1ec;
-  --gap: 0.25vw;
-  --text: 2.6vh;
+  --camera: #060907;
+  --label-bg: #101c17;
+  --gap: 0.4vh;
+  --text: clamp(16px, 2.7vh, 30px);
 }
-
-* { box-sizing: border-box; }
 
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
   background: var(--bg);
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font);
   cursor: none; /* nobody uses a mouse at the table */
 }
 
@@ -32,29 +24,27 @@ body {
 #screen {
   flex: 1;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   gap: var(--gap);
-  width: 100vw;
+  width: 100%;
+}
+
+#screen:has(#side:not([hidden])) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
 .panel {
   position: relative;
   min-width: 0;
-  background: var(--bg);
+  background: var(--camera);
   overflow: hidden;
 }
 
-/* Decision record 0003: with a stroke camera the table gets two thirds of the width, without one all of it.
-   A slim strip under the table holds the game; the table picture gets all the height above it. */
-#left {
-  flex: 2;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-}
-#main { flex: 1; min-height: 0; }
-#side { flex: 1; }
+/* Keep the table camera the larger view when the stroke camera is visible. */
+#main { grid-area: 1 / 1; }
+#side { grid-area: 1 / 2; }
+#strip { grid-area: 2 / 1 / 3 / -1; }
 #side[hidden] { display: none; }
 
 .panel > img {
@@ -86,12 +76,14 @@ body {
   top: 2vh;
   left: 2vh;
   margin: 0;
-  padding: 0.8vh 1.2vh;
+  padding: 0.7vh 1.5vh;
+  border: 1px solid currentColor;
+  border-radius: 0.6vh;
   background: var(--label-bg);
   font-size: var(--text);
   font-weight: 600;
   line-height: 1.2;
-  white-space: pre;
+  max-width: calc(100% - 4vh);
   color: var(--muted);
 }
 
@@ -196,45 +188,52 @@ body.pointer button:not(:disabled) { cursor: pointer; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 0.8vh;
-  padding: 0.6vh 1vh;
-  background: var(--bg);
-  font-size: calc(var(--text) * 0.7);
+  gap: 0.8vh clamp(12px, 1.5vw, 24px);
+  padding: 0.8vh max(12px, 1.4vw);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: clamp(14px, 1.85vh, 18px);
 }
 
-#controls[hidden], #controls [hidden] { display: none; }
-
+#controls .control-group,
 #controls .window-buttons {
   display: flex;
-  gap: 1vh;
-  margin-left: 2vh;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
+#controls .control-group + .control-group {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: clamp(8px, 1.2vw, 18px);
+}
+
+#controls .window-buttons { margin-inline-start: auto; }
 #controls .window-buttons[hidden] { display: none; }
 
-#controls button {
-  padding: 0.5vh 1.6vh;
-  border: 0.2vh solid var(--muted);
-  border-radius: 0.8vh;
+#controls button,
+#saved-replays button {
+  min-height: 36px;
+  padding: 0.35em 0.72em;
+  border: 1px solid transparent;
+  border-radius: 0.45em;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-strong);
   font: inherit;
   font-weight: 600;
 }
 
-#controls button:hover:not(:disabled), #controls button:focus-visible {
-  background: rgb(255 255 255 / 0.12);
-  outline: none;
+#controls button:hover:not(:disabled),
+#saved-replays button:hover:not(:disabled) { background: var(--raise); }
+#controls button:disabled { color: var(--muted); opacity: 0.55; }
+
+#controls button[aria-pressed="true"] {
+  border-color: var(--live);
+  background: var(--raise);
+  color: var(--live);
 }
 
-#controls button:disabled { opacity: 0.4; }
-
-#controls [data-action="shots"][aria-pressed="true"],
-#controls [data-action="delay"][aria-pressed="true"] { color: var(--replay); border-color: var(--replay); }
-#controls [data-action="live"][aria-pressed="true"],
-#controls [data-action="virtual"][aria-pressed="true"],
-#controls [data-action="inset"][aria-pressed="true"] { color: var(--live); border-color: var(--live); }
+#controls [data-action="saved-replays"] { border-color: var(--line); }
+#controls .window-buttons button { color: var(--muted); }
 
 #controls .note {
   flex-basis: 100%;
@@ -246,10 +245,11 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #controls .note:empty { display: none; }
 
 #saved-replays {
-  width: min(32rem, 90vw);
+  width: min(39rem, 90vw);
+  box-shadow: 0 1rem 4rem #0008;
   max-height: 80vh;
-  padding: 1rem;
-  border: 1px solid var(--muted);
+  padding: 1.25rem;
+  border: 1px solid var(--line);
   border-radius: 0.6rem;
   background: var(--panel);
   color: var(--text-strong);
@@ -257,31 +257,30 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 }
 
 #saved-replays::backdrop { background: rgb(0 0 0 / 0.65); }
-#saved-replays form { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#saved-replays form {
+  position: sticky;
+  top: -1.25rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  background: var(--panel);
+}
 #saved-replays h2 { margin: 0; font-size: 1.25rem; }
 #saved-replays p:empty, #saved-replays ul:empty { display: none; }
 #saved-replays ul { list-style: none; margin: 0.8rem 0 0; padding: 0; }
 #saved-replays li + li { margin-top: 0.4rem; }
 #saved-replays li button { width: 100%; text-align: left; }
-#saved-replays button {
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.4rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-#saved-replays button:hover:not(:disabled), #saved-replays button:focus-visible {
-  background: rgb(255 255 255 / 0.12);
-}
+#saved-replays button { min-height: 44px; border-color: var(--line); }
 
 /* --- The strip under the table: what the table is doing (decision record 0003, points 1, 3 and 4). One slim
    row, so the table picture stays as big as possible: the players and the game, and a QR code for the remote. */
 #strip {
-  flex: none;
-  height: 16vh;
+  height: 17.5vh;
   display: grid;
-  padding: 1.4vh 2vh;
+  padding: 1.15vh 1.6vh;
+  border-top: 1px solid var(--line);
   background: var(--panel);
   color: var(--text-strong);
   overflow: hidden;
@@ -289,16 +288,23 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 
 #strip > * { min-height: 0; }
 #strip p { margin: 0; }
-#strip .qr { display: block; height: 100%; background: #fff; border-radius: 0.5vh; aspect-ratio: 1; }
+#strip .qr {
+  display: block;
+  width: auto;
+  height: 100%;
+  background: #fff;
+  border-radius: 0.5vh;
+  aspect-ratio: 1;
+}
 
 /* Table's free: the QR code to open the remote, and the last result. */
 #strip .free {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 3vh;
+  gap: 2vh;
   align-items: center;
 }
-#strip .free .qr { height: 13.2vh; }
+#strip .free .qr { height: 14.5vh; }
 #strip .big { font-size: 5.2vh; font-weight: 700; line-height: 1.05; }
 #strip .sub { margin-top: 0.6vh; font-size: 2.3vh; color: var(--muted); }
 #strip .sub b { color: var(--text-strong); font-weight: 600; }
@@ -307,21 +313,23 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #strip .game {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  gap: 2vh;
+  gap: clamp(6px, 1.1vw, 20px);
   align-items: stretch;
 }
 #strip .player {
   display: grid;
   align-content: center;
   gap: 0.4vh;
-  padding: 0 2vh;
+  padding: 0 1.5vh;
   background: var(--raise);
-  border-left: 0.6vh solid transparent;
+  border: 1px solid transparent;
+  border-inline-start-width: 0.6vh;
+  border-radius: 0.9vh;
   min-width: 0;
 }
-#strip .player.right { text-align: right; border-left: 0; border-right: 0.6vh solid transparent; }
+#strip .player.right { text-align: right; border-inline-width: 1px 0.6vh; }
 #strip .player .name {
-  font-size: 5.4vh;
+  font-size: clamp(19px, min(5vh, 3.5vw), 64px);
   font-weight: 700;
   line-height: 1.05;
   white-space: nowrap;
@@ -331,29 +339,42 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #strip .player .meta { font-size: 2.1vh; color: var(--muted); }
 #strip .player.empty .name { color: var(--muted); font-weight: 600; }
 /* During a game: the score on the side nearest the middle, and a green edge for the player at the table. */
-#strip .player:has(.score) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 2vh; }
+#strip .player:has(.score) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1.3vh; }
 #strip .player.right:has(.score) { grid-template-columns: auto minmax(0, 1fr); }
 #strip .player.right .score { order: -1; }
 #strip .player .text { display: grid; gap: 0.4vh; min-width: 0; }
-#strip .player .score { font-size: 9vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-#strip .player.turn { border-left-color: var(--live); }
-#strip .player.right.turn { border-right-color: var(--live); }
-#strip .player.turn .meta { color: var(--live); }
+#strip .player:has(.score) .text {
+  grid-template-rows: auto minmax(3vh, auto) minmax(2.4vh, auto);
+}
+#strip .player:has(.score) .meta { grid-row: 3; }
+#strip .player .score { font-size: clamp(32px, min(10vh, 8vw), 128px); font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
+#strip .player.turn { border-color: var(--live); background: #19392d; }
+#strip .turn-label {
+  justify-self: start;
+  padding: 0.16em 0.52em;
+  border-radius: 0.35em;
+  background: var(--live);
+  color: var(--bg);
+  font-size: clamp(12px, 2.2vh, 28px);
+  font-weight: 750;
+  white-space: nowrap;
+}
+#strip .right .turn-label { justify-self: end; }
 #strip .middle .tally.small { font-size: 3.4vh; font-weight: 600; }
 #strip .middle .tap {
-  max-width: 34vh;
+  max-width: min(28vh, 19vw);
   font-size: 1.7vh;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#strip .middle { display: grid; justify-items: center; align-content: center; gap: 0.3vh; min-width: 22vh; }
+#strip .middle { display: grid; justify-items: center; align-content: center; gap: 0.3vh; min-width: min(16vh, 17vw); }
 #strip .middle .kind { font-size: 1.9vh; font-weight: 600; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
 #strip .middle .tally { font-size: 6.4vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 #strip .middle .clock { font-size: 2.1vh; color: var(--muted); font-variant-numeric: tabular-nums; }
 #strip .remote { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 0.4vh; }
-#strip .remote p { font-size: 1.6vh; color: var(--muted); }
+#strip .remote p { font-size: 1.65vh; color: var(--muted); white-space: nowrap; }
 
 /* Game over, for about 20 seconds. */
 #strip .over {
@@ -371,8 +392,8 @@ body.pointer button:not(:disabled) { cursor: pointer; }
   color: var(--live);
   text-transform: uppercase;
 }
-#strip .over .who { font-size: 8vh; font-weight: 700; line-height: 1; white-space: nowrap; }
-#strip .over .vs { font-size: 3vh; color: var(--muted); }
+#strip .over .who { font-size: clamp(23px, min(6vh, 4vw), 72px); font-weight: 700; line-height: 1.05; overflow-wrap: anywhere; }
+#strip .over .vs { font-size: 2.5vh; color: var(--muted); }
 #strip .over .vs b { color: var(--text-strong); }
 
 /* --- Animations for what just happened (effects.js). Each is over within a second. */
@@ -429,4 +450,12 @@ body.pointer button:not(:disabled) { cursor: pointer; }
     animation: none;
   }
   #strip .player .drop { display: none; }
+}
+
+@media (max-aspect-ratio: 4/3) {
+  #strip .game { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 0.6vw; }
+  #strip .player { padding-inline: 0.6vw; }
+  #strip .middle .kind, #strip .middle .clock, #strip .player .meta { font-size: min(2vh, 2.2vw); }
+  #strip .middle .tally.small { font-size: min(3.4vh, 2.5vw); }
+  #strip .turn-label { font-size: min(2.2vh, 2.5vw); }
 }

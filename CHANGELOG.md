@@ -80,6 +80,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- Make the table score and current turn easier to read, and group camera views and replay controls (#76).
+  The phone remote keeps *Start game* or *Undo* at the bottom and confirms scores, fouls and corrections.
 - The table is locked in place (#50). The camera doesn't move, so the app learns where the table is from its
   first 10 seconds of pictures and keeps it there, instead of finding it again from the cloth's colour on
   every frame; each frame only looks for the balls on it. The table is four straight sides with six pockets,

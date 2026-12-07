@@ -1,0 +1,24 @@
+/* Shared palette and keyboard focus for the table display and its remote. */
+:root {
+  color-scheme: dark;
+  --bg: #0b1210;
+  --panel: #111c18;
+  --raise: #1b2a25;
+  --line: #577168;
+  --text-strong: #f0f7f3;
+  --muted: #afc3ba;
+  --live: #84efba;
+  --replay: #ffc878;
+  --danger: #ffaba2;
+  --focus: #a4d5ff;
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+:where(button, input):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+button:not(:disabled) { cursor: pointer; }

@@ -203,13 +203,13 @@ def test_feeds_start_and_stop_with_the_server(feeds):
 def test_pages_are_served_without_caching(feeds):
     with TestClient(create_app(*feeds)) as client:
         page = client.get("/screen")
-        assert page.status_code == 200 and "screen.js" in page.text
+        assert page.status_code == 200 and "screen.js" in page.text and "theme.css" in page.text
         assert page.headers["cache-control"] == "no-cache"
         remote = client.get("/")  # what the QR code opens on a phone
-        assert remote.status_code == 200 and "remote.js" in remote.text
+        assert remote.status_code == 200 and "remote.js" in remote.text and "theme.css" in remote.text
         assert remote.headers["cache-control"] == "no-cache"
         assert "effects.js" in page.text
-        for name in ("screen.js", "effects.js", "remote.js", "remote.css"):
+        for name in ("screen.js", "effects.js", "remote.js", "remote.css", "theme.css"):
             assert client.get(f"/static/{name}").status_code == 200
 
 

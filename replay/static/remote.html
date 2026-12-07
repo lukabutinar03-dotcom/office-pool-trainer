@@ -3,24 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0e100f">
+  <meta name="theme-color" content="#0b1210">
   <title>Pool trainer remote</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/remote.css">
 </head>
 <body>
   <header>
     <div>
       <p class="over"></p>
-      <h1>Pool trainer</h1>
+      <h1 tabindex="-1">Pool trainer</h1>
     </div>
     <!-- The table screen's sound effects, for every screen and phone (decision record 0003, point 8). -->
     <button type="button" id="sound" hidden></button>
   </header>
   <!-- Drawn by remote.js from the server's state: only the buttons for what the table screen shows now. -->
   <main id="buttons"></main>
-  <p id="note" role="status"></p>
-  <p id="offline" hidden>Reconnecting…</p>
+  <footer id="action-bar">
+    <p id="note" role="status" aria-atomic="true"></p>
+    <div id="actions"></div>
+  </footer>
+  <p id="offline" role="status" hidden>Reconnecting…</p>
   <script src="/static/remote.js"></script>
 </body>
 </html>
