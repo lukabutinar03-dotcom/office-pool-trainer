@@ -20,6 +20,7 @@ answer is small and the screen can scale it to fit. Colours are measured on the 
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import repeat
 
 import cv2
 import numpy as np
@@ -142,12 +143,15 @@ def ball_layout(
     kind: GameKind | None,
     *,
     measure: Callable[[Frame, float, float, float], tuple[np.ndarray, float, float]] = measure_ball,
+    individual_diameters: bool = False,
 ) -> tuple[list[dict], list[str]]:
     """Each ball found, with its measured colour and, given a kind of game, which ball it is; and the balls of
-    that kind's set not found."""
+    that kind's set not found. Use `individual_diameters` to sample with each detected diameter."""
     scale = frame.shape[1] / small_width  # small picture to full picture
+    widths = balls.diameters if individual_diameters else repeat(balls.width, len(balls))
     measured = [
-        measure(frame, x * scale, y * scale, BALL_CORE * balls.width * scale) for x, y in balls.centres
+        measure(frame, x * scale, y * scale, BALL_CORE * width * scale)
+        for (x, y), width in zip(balls.centres, widths, strict=True)
     ]
     colours = np.array([colour for colour, _, _ in measured]).reshape(-1, 3)
     whites = np.array([white for _, white, _ in measured])

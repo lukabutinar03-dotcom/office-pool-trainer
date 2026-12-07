@@ -1,10 +1,16 @@
 import argparse
 
 import numpy as np
-from compare_detection import geometry, original_colour, project_full, score
+from compare_detection import geometry, local_ball_scale, original_colour, project_full, score
 from frames import LENS_CENTRE, LENS_FOCAL
 from layout import measure_pixels
 from shots import ShotSettings
+
+
+def test_local_diameter_scale_accounts_for_both_projection_axes():
+    y, x = np.mgrid[:4, :4].astype(np.float32)
+    points = np.dstack((2 * x, 8 * y))
+    np.testing.assert_allclose(local_ball_scale(points, full_width=400, raw_width=200), 0.5)
 
 
 def test_mapping_back_to_full_view_agrees_with_the_rotated_opencv_remap():

@@ -115,6 +115,7 @@ class Balls:
     picture_width: int = 0
     streaks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
     directions: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
+    diameters: np.ndarray = field(default_factory=lambda: np.zeros(0))  # equal-area widths in the small image
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -213,13 +214,21 @@ def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
 
 
 def find_balls(
-    frame: Frame, s: ShotSettings, table: TableArea | None = None, ball_width: float = 0.0
+    frame: Frame,
+    s: ShotSettings,
+    table: TableArea | None = None,
+    ball_width: float = 0.0,
+    *,
+    local_scale: np.ndarray | None = None,
 ) -> Balls:
     """The balls on the cloth in one camera picture. `table` is the table locked in place (table_area.py);
     without it, or when it was learnt on a picture of another size, the table is the largest patch of cloth
     in this picture. Streaks are measured against the balls found in it, or against `ball_width` (pixels in
-    the small picture) when it has none."""
+    the small picture) when it has none. With `local_scale`, the diameter limits and the relative
+    sizes of touching pieces account for the local magnification at each blob in the small picture."""
     small = shrink(frame, s.width)
+    if local_scale is not None and local_scale.shape != small.shape[:2]:
+        raise ValueError("the local ball scale must fit the detection image")
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     if table is None or not table.fits(small):
         table = TableArea.of_frame(hsv, s)
@@ -242,8 +251,8 @@ def find_balls(
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
 
-    def ball_like(bw: int, bh: int, area: int) -> bool:
-        width = np.sqrt(4 * area / np.pi)  # of a circle with the same area
+    def ball_like(bw: int, bh: int, area: int, scale: float) -> bool:
+        width = np.sqrt(4 * area / np.pi) / scale  # equal-area diameter at the reference scale
         return (
             smallest <= width <= largest
             and max(bw, bh) <= s.aspect * min(bw, bh)
@@ -267,27 +276,34 @@ def find_balls(
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
         mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
-        width = np.sqrt(4 * area / np.pi)
+        scale = 1.0 if local_scale is None else float(local_scale[y, x])
+        width = np.sqrt(4 * area / np.pi) / scale
         parts = []
         if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
             parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
             if not 2 <= len(parts) <= SPLIT_MOST or not all(
-                ball_like(*cv2.boundingRect(part)[2:], int(part.sum())) for part in parts
+                ball_like(*cv2.boundingRect(part)[2:], int(part.sum()), scale) for part in parts
             ):
                 parts = []
-        blobs.append((bx, by, mask, width, ball_like(bw, bh, area), parts))
-    single = [width for _, _, _, width, ok, parts in blobs if ok and not parts]
-    usual = float(np.median(single)) if single else ball_width
+        blobs.append((bx, by, mask, width, ball_like(bw, bh, area, scale), parts, scale))
+    single = [width for _, _, _, width, ok, parts, _ in blobs if ok and not parts]
+    reference_width = ball_width if local_scale is None else 0.0
+    if single:
+        reference_width = float(np.median(single))
     balls, others = [], []
-    for bx, by, mask, _, ok, parts in blobs:
+    for bx, by, mask, _, ok, parts, scale in blobs:
         if parts and (
-            not usual or all(abs(np.sqrt(4 * int(p.sum()) / np.pi) / usual - 1) <= SPLIT_PIECE for p in parts)
+            not reference_width
+            or all(
+                abs(np.sqrt(4 * int(p.sum()) / np.pi) / (reference_width * scale) - 1) <= SPLIT_PIECE
+                for p in parts
+            )
         ):
             balls.extend((bx - 1, by - 1, part) for part in parts)
             continue
         if ok:
             balls.append((bx, by, mask))
-        elif max(mask.shape) <= STREAK_LONGEST * largest:
+        elif max(mask.shape) <= STREAK_LONGEST * largest * scale:
             others.append((bx, by, mask))  # maybe a ball's streak
     centres, widths, white = [], [], []
     for bx, by, mask in balls:
@@ -310,6 +326,7 @@ def find_balls(
         hsv.shape[1],
         np.array(streaks).reshape(-1, 2),
         np.array(directions).reshape(-1, 2),
+        np.array(widths),
     )
 
 

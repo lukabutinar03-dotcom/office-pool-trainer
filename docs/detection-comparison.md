@@ -6,11 +6,19 @@ Run from the repository root with the usual Python dependencies installed.
 python replay/compare_detection.py --json comparison.json
 ```
 
-The four modes receive identical images. Full and partial straightening use the app's OpenCV transform
-at strengths 1.0 and 0.7. Raw detection uses the camera crop and rotation before straightening.
+The five modes receive identical images. Full and partial straightening use the app's OpenCV transform
+at strengths 1.0 and 0.7. Both raw modes use the camera crop and rotation before straightening.
 Full with original colour keeps the 1.0 detections and maps the colour-sampling circle back to the
 camera. It measures each original pixel centre in that circle once, using the existing colour classifier.
-All four modes use the current 520-pixel detection width and ball settings.
+All modes use the current 520-pixel detection width.
+
+The tuned raw mode adjusts the acceptable ball diameter at each position. It uses the camera model to
+measure local area magnification into the full view and converts that to a diameter scale. The detector
+also uses this scale to compare the widths of touching pieces. It caps the raw blob's bounding-box
+aspect ratio at 1.8, compared with 2.2 for the existing detector, to account for the smaller stretch
+in the raw view. For colour it samples the centre using each blob's measured diameter, so a single
+median radius does not determine the sample for balls of different apparent sizes. Both raw modes
+share the same calibration and the same foreground subtraction and pocket rules.
 
 The app learns the table geometry from the full-view empty images. The comparison projects its
 playing-surface, search and pocket-margin masks into each curved view, where it builds a median background from
@@ -45,17 +53,19 @@ Windows, Ryzen 7 7730U, OpenCV 5.1.0, 30 timed repeats per frame.
 
 | Mode | Missed | Phantom | Wrong labels / labeled matches | p50 ms | p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Full (1.0) | 0 | 1 | 1 / 12 | 29.42 | 32.54 |
-| Partial (0.7) | 0 | 1 | 1 / 12 | 38.27 | 41.99 |
-| Raw | 0 | 1 | 3 / 12 | 25.95 | 28.97 |
-| Full with original colour | 0 | 1 | 1 / 12 | 30.10 | 33.04 |
-| Already-straightened real baseline | 0 | 0 | 1 / 2 | 10.24 | 11.49 |
+| Full (1.0) | 0 | 1 | 1 / 12 | 30.04 | 34.03 |
+| Partial (0.7) | 0 | 1 | 1 / 12 | 39.41 | 44.60 |
+| Raw | 0 | 1 | 3 / 12 | 27.22 | 31.12 |
+| Tuned raw | 0 | 1 | 1 / 12 | 26.97 | 30.91 |
+| Full with original colour | 0 | 1 | 1 / 12 | 30.43 | 34.78 |
+| Already-straightened real baseline | 0 | 0 | 1 / 2 | 10.06 | 11.86 |
 
-All four modes found every annotated ball and all four picked up the simulated reflection. The cue ball
-in the real cushion scene was detected with an unknown label across the four modes. Sampling original
-pixels did not recover it. The raw mode also called the synthetic striped 9 a solid 1 in both
-synthetic scenes. The separate straightened baseline found all 12 balls without a phantom and also
-left the cue ball's label unknown.
+All five modes found every annotated ball and picked up the simulated reflection. The cue ball in
+the real cushion scene was detected with an unknown label in every mode. Untuned raw detection called
+the synthetic striped 9 a solid 1 in both synthetic scenes. Tuned raw labeled it 9 in both, matching
+the full mode's accuracy across the proxy fixtures with a median around 3 ms lower on this PC.
+The separate straightened baseline found all 12
+balls without a phantom and also left the cue ball's label unknown.
 
 Keep full straightening and the existing colour sampler as defaults. The small proxy set favours the
 source geometry and cannot recover detail or reproduce the original sensor sampling. It does not show

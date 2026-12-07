@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from time import perf_counter_ns
@@ -28,6 +28,9 @@ from table_area import MIN_EMPTY_LIGHTNESS, TableArea, TableLearner, largest_pat
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "frames"
 TABLE_CROP = (460, 290, 1040, 740)
+# The raw equidistant view stretches a round target less than full straightening. Allow for
+# perspective and rasterization of small blobs as well as the lens's tangential stretch.
+RAW_ASPECT = 1.8
 
 
 @dataclass
@@ -97,12 +100,25 @@ def learn_full(empty: list[Frame], settings: ShotSettings, transform: Transform 
     return area
 
 
-def curved_calibration(empty, settings, area, variant, full, project) -> TableArea:
-    """Project the same physical detector masks and calibrate the background in this image space."""
+def detection_projection(area, variant, full, project) -> np.ndarray:
+    """Map each pixel centre of a curved detection image into the full detection grid."""
     x, y = project(*np.moveaxis(variant.small_camera_pixels, -1, 0))
     h, w = full.camera_pixels.shape[:2]
     sw, sh = area.size
-    points = np.dstack(((x + 0.5) * sw / w - 0.5, (y + 0.5) * sh / h - 0.5)).astype(np.float32)
+    return np.dstack(((x + 0.5) * sw / w - 0.5, (y + 0.5) * sh / h - 0.5)).astype(np.float32)
+
+
+def local_ball_scale(points: np.ndarray, full_width: int, raw_width: int) -> np.ndarray:
+    """Convert full-view diameter limits into raw-view limits at every detection pixel."""
+    dx, dy = np.gradient(points, axis=(1, 0))
+    # The determinant is the local area magnification. Its square root scales equal-area diameters.
+    area = np.abs(dx[..., 0] * dy[..., 1] - dx[..., 1] * dy[..., 0])
+    valid = np.isfinite(area) & (area > 0) & (np.abs(points).max(axis=-1) < 1e4)
+    return np.divide(full_width / raw_width, np.sqrt(area), out=np.ones_like(area), where=valid)
+
+
+def curved_calibration(empty, settings, area, variant, points) -> TableArea:
+    """Project the same physical detector masks and calibrate the background in this image space."""
     outline_mask = np.zeros_like(area.mask)
     cv2.drawContours(outline_mask, [area.outline], -1, 255, -1)
     outline, search, centres, pocket_margin = (
@@ -209,17 +225,19 @@ def evaluate(samples, repeats, radius, variants) -> dict:
     return results
 
 
-def processor(variant, full, table, settings, kind, projected_pixels=None):
+def processor(variant, full, table, settings, kind, projected_pixels=None, *, local_scale=None):
     def process(raw):
         frame = variant.transform(raw)
         # Keep the canonical presentation/replay image in the timing budget.
         if variant is not full:
             full.transform(raw)
-        balls = find_balls(frame, settings, table)
+        balls = find_balls(frame, settings, table, local_scale=local_scale)
         kwargs = {}
         if projected_pixels is not None:
             kwargs["measure"] = partial(original_colour, raw, projected_pixels, full.camera_pixels)
-        layout, _ = ball_layout(frame, balls, table.size[0], kind, **kwargs)
+        layout, _ = ball_layout(
+            frame, balls, table.size[0], kind, individual_diameters=local_scale is not None, **kwargs
+        )
         return balls, [ball["ball"] for ball in layout]
 
     return process
@@ -368,8 +386,14 @@ def main():
         variants = [("full", processor(full, full, full_table, settings, kind), full.to_camera)]
         for name, strength in (("partial", 0.7), ("raw", None)):
             variant = geometry(size, args, settings, strength)
-            table = curved_calibration(empty, settings, full_table, variant, full, project)
+            points = detection_projection(full_table, variant, full, project)
+            table = curved_calibration(empty, settings, full_table, variant, points)
             variants.append((name, processor(variant, full, table, settings, kind), variant.to_camera))
+            if strength is None:
+                local_scale = local_ball_scale(points, full_table.box[2], table.box[2])
+                tuned = replace(settings, aspect=RAW_ASPECT)
+                process = processor(variant, full, table, tuned, kind, local_scale=local_scale)
+                variants.append(("raw-tuned", process, variant.to_camera))
         variants.append(
             (
                 "full-original-colour",

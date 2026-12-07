@@ -2,12 +2,28 @@ import cv2
 import numpy as np
 import pytest
 from game_kinds import GAME_KINDS
-from layout import css_to_bgr, hex_colour, table_layout, tell_balls
-from shots import ShotSettings
+from layout import BALL_CORE, ball_layout, css_to_bgr, hex_colour, table_layout, tell_balls
+from shots import Balls, ShotSettings
 from test_shots import BOTTOM, FLOOR, LEFT, RIGHT, STILL_BALLS, TOP, H, W, table
 
 SCALE = 3  # the camera's picture is bigger than the small one the balls are found in, as on the table PC
 RADIUS = 6.5 * SCALE
+
+
+def test_sampling_can_use_each_detected_diameter_instead_of_the_median():
+    balls = Balls(np.array([[60.0, 60.0], [120.0, 120.0]]), 10.0, diameters=np.array([6.0, 14.0]))
+    radii = []
+
+    def measure(_frame, _x, _y, radius):
+        radii.append(radius)
+        return np.zeros(3), 0.0, 0.0
+
+    frame = np.zeros((H * SCALE, W * SCALE, 3), np.uint8)
+    ball_layout(frame, balls, W, None, measure=measure)
+    np.testing.assert_allclose(radii, np.array([10, 10]) * BALL_CORE * SCALE)
+    radii.clear()
+    ball_layout(frame, balls, W, None, measure=measure, individual_diameters=True)
+    np.testing.assert_allclose(radii, np.array([6, 14]) * BALL_CORE * SCALE)
 
 
 def rgb(colour: str) -> tuple[int, int, int]:
