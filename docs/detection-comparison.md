@@ -103,6 +103,10 @@ ball position and one lighting condition.
 
 ## Original-camera test with an empty reference
 
+The [annotation manifest](detection-comparison/live-manifest.json) and
+[per-frame results and timings](detection-comparison/live-results.json) cover this run.
+Running the manifest requires the original camera captures.
+
 The table was cleared for ten original 1080p empty frames. Six calibrated the modes in their
 respective image spaces, and four were held out for scoring. Two stationary layouts exercised
 cushions and pocket jaws. The first held eight balls for eight frames. In the second, the solid
