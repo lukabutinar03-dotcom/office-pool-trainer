@@ -59,6 +59,19 @@ def test_every_pool_ball_is_told_by_its_colour_and_stripe(kind):
     assert layout["game"]["balls"]["9"]["stripe"] and not layout["game"]["balls"]["8"]["stripe"]
 
 
+def test_a_cue_ball_with_tinted_edges_and_a_real_green_stripe():
+    positions = [(150, 120, "cue"), (350, 120, "14")]
+    frame = picture("8-ball", positions)
+    centre = (150 * SCALE, 120 * SCALE)
+    cv2.circle(frame, centre, round(RADIUS), (95, 156, 148), -1)
+    cv2.circle(frame, centre, 12, (225, 238, 239), -1)
+
+    layout = table_layout(frame, ShotSettings(), GAME_KINDS["8-ball"])
+    cue, stripe = sorted(layout["balls"], key=lambda ball: ball["x"])
+    assert 0.45 <= cue["white"] <= 0.65
+    assert (cue["ball"], stripe["ball"]) == ("cue", "14")
+
+
 def test_snooker_reds_and_colours():
     names = ["cue", *["red"] * 6, "yellow", "green", "brown", "blue", "pink", "black"]
     layout = table_layout(picture("snooker", spread(names)), ShotSettings(), GAME_KINDS["snooker"])

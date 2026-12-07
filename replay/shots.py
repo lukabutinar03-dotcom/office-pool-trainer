@@ -254,8 +254,18 @@ def find_balls(
     blobs = []
     for i in range(1, count):
         bx, by, bw, bh, area = stats[i]
-        if near_edge.size and near_edge[round(centroids[i][1]), round(centroids[i][0])]:
+        x, y = (round(value) for value in centroids[i])
+        if near_edge[y, x]:
             continue
+        if table.pocket_margin is not None and table.pocket_margin[y, x]:
+            # Reflections can brighten an exposed pocket edge enough to look round. In the pocket
+            # beyond the playing surface, require a darkening or a stronger change in colour.
+            rows = slice(max(0, y - 1), y + 2)
+            columns = slice(max(0, x - 1), x + 2)
+            current = cv2.cvtColor(small[rows, columns], cv2.COLOR_BGR2LAB)
+            change = np.median(current - table.empty_lab[rows, columns], axis=(0, 1))
+            if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
+                continue
         mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
         width = np.sqrt(4 * area / np.pi)
         parts = []
