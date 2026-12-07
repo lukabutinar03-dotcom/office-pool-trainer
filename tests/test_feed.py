@@ -1,10 +1,14 @@
 import logging
 import time
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import cv2
 import numpy as np
 import pytest
+import sources
 from feed import Feed
+from options import make_feed
 
 
 class Clock:
@@ -86,6 +90,34 @@ def test_feed_reconnects_after_losing_the_source(failure):
         time.sleep(0.01)
     feed.stop()
     assert len(opened) >= 4
+
+
+@pytest.mark.parametrize("failure", [(False, None), cv2.error("camera read failed")])
+def test_windows_feed_tries_directshow_after_losing_media_foundation(monkeypatch, failure):
+    msmf_frame, directshow_frame = solid(7), solid(9)
+    msmf, directshow = Mock(), Mock()
+    msmf.read.side_effect = [(True, msmf_frame), (True, msmf_frame), failure]
+    directshow.read.return_value = (True, directshow_frame)
+    capture = Mock(side_effect=[msmf, directshow])
+    monkeypatch.setattr(sources, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cv2, "VideoCapture", capture)
+
+    frames = []
+
+    def watch(_time, frame):
+        frames.append(int(frame[0, 0, 0]))
+        if frame is directshow_frame:
+            feed._stop.set()
+
+    args = SimpleNamespace(width=32, height=24, fps=30, delay=1, jpeg_quality=0)
+    feed = make_feed("table", "0", args, lambda frame: frame, on_frame=watch)
+    monkeypatch.setattr(feed._stop, "wait", Mock())
+    feed._run()
+
+    assert [attempt.args for attempt in capture.call_args_list] == [(0, cv2.CAP_MSMF), (0, cv2.CAP_DSHOW)]
+    assert frames == [7, 7, 9]
+    assert feed.error is None
+    msmf.release.assert_called_once()
 
 
 def test_feed_logs_the_real_frame_rate_once(caplog):

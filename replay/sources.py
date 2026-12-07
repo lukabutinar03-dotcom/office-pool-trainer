@@ -12,6 +12,7 @@ import math
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -54,14 +55,20 @@ class Pacer:
 class CameraSource:
     """A live camera (device index) or a stream URL, for example a phone running an IP camera app."""
 
-    def __init__(self, target: int | str, width: int, height: int, fps: int):
+    def __init__(
+        self, target: int | str, width: int, height: int, fps: int, *, preferred_backend: int = cv2.CAP_MSMF
+    ):
         self._first_frame: Frame | None = None
         if sys.platform != "win32" or not isinstance(target, int):
             self._cap = self._open_capture(target, width, height, fps)
+            self.backend = cv2.CAP_ANY
             return
 
+        backends = ((cv2.CAP_MSMF, "Media Foundation"), (cv2.CAP_DSHOW, "DirectShow"))
+        if preferred_backend == cv2.CAP_DSHOW:
+            backends = backends[::-1]
         failures = []
-        for backend, name in ((cv2.CAP_MSMF, "Media Foundation"), (cv2.CAP_DSHOW, "DirectShow")):
+        for backend, name in backends:
             try:
                 cap = self._open_capture(target, width, height, fps, backend)
                 try:
@@ -78,6 +85,7 @@ class CameraSource:
                 log.warning("camera %s: %s", target, "; ".join(failures))
             log.info("camera %s: receiving frames through %s", target, name)
             self._cap, self._first_frame = cap, frame
+            self.backend = backend
             return
         raise OSError(f"camera {target}: {'; '.join(failures)}")
 
@@ -240,3 +248,21 @@ def open_source(spec: str, width: int = 1280, height: int = 720, fps: int = 30) 
     if not Path(spec).is_file():
         raise OSError(f"{spec!r} is not a camera index, a stream URL, a video file or '{TEST_PATTERN}'")
     return FileSource(spec)
+
+
+def source_opener(spec: str, width: int, height: int, fps: int) -> Callable[[], Source]:
+    """Make an opener for one feed, with backend preference carried across reconnects."""
+    if sys.platform != "win32" or not spec.isdigit():
+        return partial(open_source, spec, width, height, fps)
+
+    target = int(spec)
+    preferred_backend = cv2.CAP_MSMF
+
+    def open_camera() -> CameraSource:
+        nonlocal preferred_backend
+        camera = CameraSource(target, width, height, fps, preferred_backend=preferred_backend)
+        # If this connection stops delivering frames, try the other backend first on the next open.
+        preferred_backend = cv2.CAP_DSHOW if camera.backend == cv2.CAP_MSMF else cv2.CAP_MSMF
+        return camera
+
+    return open_camera
