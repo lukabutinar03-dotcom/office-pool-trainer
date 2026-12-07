@@ -31,7 +31,9 @@ class FrameHistory(Generic[T]):
     def between(self, start: float, end: float) -> list[tuple[float, T]]:
         """Snapshot a clip, including the frame already visible at its start."""
         key = itemgetter(0)
-        first = max(0, bisect.bisect_right(self._frames, start, key=key) - 1)
+        first = bisect.bisect_right(self._frames, start, key=key)
+        if first and self._frames[first - 1][0] >= start - self.seconds:
+            first -= 1
         after = bisect.bisect_right(self._frames, end, key=key)
         return [(max(t, start), frame) for t, frame in islice(self._frames, first, after)]
 

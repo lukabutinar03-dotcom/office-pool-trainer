@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from itertools import chain
@@ -47,6 +47,12 @@ class SavedReplay:
         return frames[max(0, after - 1)][1]
 
 
+@dataclass(frozen=True)
+class ReplaySnapshot:
+    frames: dict[str, list[tuple[float, Frame | bytes]]]
+    trails: Trails | None
+
+
 class ReplayArchive:
     def __init__(
         self,
@@ -80,6 +86,7 @@ class ReplayArchive:
                 ) WITHOUT ROWID;
             """)
         self._stopping = threading.Event()
+        self._capture = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-capture")
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-archive")
 
     @contextmanager
@@ -90,30 +97,38 @@ class ReplayArchive:
             yield db
 
     def record(self, clip: Clip, now: float) -> None:
-        """Snapshot finished clips on the camera thread and save them in shot order on a worker."""
-        frames = self._snapshot(clip) if clip.end <= now else None
-        self._writer.submit(self._save, clip, time.time(), frames)
+        """Capture at the end of post-roll, independently of encoding and SQLite writes."""
+        recorded_at = time.time()
+        snapshot = (
+            self._snapshot(clip) if clip.end <= now else self._capture.submit(self._after_post_roll, clip)
+        )
+        self._writer.submit(self._save, clip, recorded_at, snapshot)
 
     def close(self) -> None:
         self._stopping.set()
+        self._capture.shutdown()
         self._writer.shutdown()
 
-    def _snapshot(self, clip: Clip) -> dict[str, list[tuple[float, Frame | bytes]]]:
-        return {feed.name: feed.clip_frames(clip.start, clip.end) for feed in self._feeds}
+    def _after_post_roll(self, clip: Clip) -> ReplaySnapshot:
+        self._stopping.wait(max(0.0, clip.end - self._clock()))
+        return self._snapshot(clip)
+
+    def _snapshot(self, clip: Clip) -> ReplaySnapshot:
+        frames = {feed.name: feed.clip_frames(clip.start, clip.end) for feed in self._feeds}
+        trails = self._trails.snapshot(clip.start, clip.end) if self._trails is not None else None
+        return ReplaySnapshot(frames, trails)
 
     def _save(
-        self, clip: Clip, recorded_at: float, frames: dict[str, list[tuple[float, Frame | bytes]]] | None
+        self, clip: Clip, recorded_at: float, snapshot: ReplaySnapshot | Future[ReplaySnapshot]
     ) -> None:
         try:
-            if frames is None:
-                # The configured post-roll can extend beyond when the detector first reports the shot.
-                self._stopping.wait(max(0.0, clip.end - self._clock()))
-                frames = self._snapshot(clip)
+            if isinstance(snapshot, Future):
+                snapshot = snapshot.result()
+            frames, trails = snapshot.frames, snapshot.trails
             if not frames.get("table"):
                 log.warning("shot %d: no table frames available to save", clip.number)
                 return
 
-            trails = self._trails
             cue = trails.cue_tracks(clip.end) if trails is not None else frozenset()
             jpeg_frames = []
             for name, items in frames.items():

@@ -294,6 +294,20 @@ class Trails:
             return None
         return i
 
+    def snapshot(self, start: float, end: float) -> Trails:
+        """Copy the tracks that overlap a clip for drawing after the live tracks have moved on."""
+        snapshot = Trails(track_cue=self.track_cue)
+        with self._lock:
+            snapshot.ball_width = self.ball_width
+            snapshot._tracks = [
+                replace(
+                    track, times=track.times.copy(), points=track.points.copy(), whites=track.whites.copy()
+                )
+                for track in self._tracks
+                if track.times and track.times[0] <= end and track.times[-1] >= start
+            ]
+        return snapshot
+
     def cue_tracks(self, end: float) -> frozenset[int]:
         """Snapshot the cue decisions made by the end of a clip."""
         with self._lock:
