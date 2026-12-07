@@ -3,11 +3,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 from layout import table_layout
 from options import table_camera_key
 from shots import ShotSettings, differs, find_balls
 from table_area import LEARN_SECONDS, LEARN_STEP, TableArea, TableLearner, TableLock
-from test_shots import BOTTOM, FLOOR, LEFT, RED, RIGHT, STILL_BALLS, TOP, WHITE, H, W, table
+from test_shots import BLUE, BOTTOM, FLOOR, LEFT, RED, RIGHT, STILL_BALLS, TOP, WHITE, H, W, table
 from web import parse_args
 
 CAMERA = "crop=(460, 290, 1040, 740) straighten=1.0"
@@ -291,6 +292,49 @@ def test_touching_balls_are_found_without_another_ball_for_scale():
     found = find_balls(frame, ShotSettings(), empty_table())
     assert len(found) == 2
     np.testing.assert_allclose(sorted(found.centres.tolist()), [(200, 200), (212, 200)], atol=1.5)
+
+
+@pytest.mark.parametrize(
+    ("diameter", "angle", "cue", "minimum"),
+    [(12, 0, [], 15), (12, 0, [(350, 250, WHITE)], 16), (13, 30, [(350, 250, WHITE)], 13)],
+)
+def test_tight_break_rack_finds_individual_balls(diameter, angle, cue, minimum):
+    colours = [RED, WHITE, BLUE, (30, 195, 245), (40, 30, 40)]
+    rack = []
+    for row in range(5):
+        for column in range(row + 1):
+            x = round(220 + (column - row / 2) * diameter)
+            y = round(105 + row * diameter * np.sqrt(3) / 2)
+            rack.append((x, y, colours[len(rack) % len(colours)]))
+    frame = table([*rack, *cue])
+    for x, y, _ in rack[8:]:
+        cv2.ellipse(frame, (x, y), (4, 2), 30, 0, 360, WHITE, -1, cv2.LINE_AA)
+    expected_rack = np.array([(x, y) for x, y, _ in rack], dtype=float)
+    if angle:
+        # Resampling also blurs some of the boundaries between balls.
+        turn = cv2.getRotationMatrix2D((220, 125), angle, 1)
+        region = np.s_[66:192, 164:277]
+        frame[region] = cv2.warpAffine(frame, turn, (W, H))[region]
+        expected_rack = cv2.transform(expected_rack[None], turn)[0]
+
+    found = find_balls(frame, ShotSettings(), empty_table())
+
+    assert minimum <= len(found) <= 15 + len(cue)
+    expected = np.concatenate((expected_rack, np.array([(x, y) for x, y, _ in cue]).reshape(-1, 2)))
+    distances = np.linalg.norm(expected[:, None] - found.centres, axis=-1)
+    assert (distances.min(axis=0) < 2.5).all()
+    assert (distances.min(axis=1) < 2.5).sum() == len(found)
+
+
+def test_a_solid_object_the_size_of_a_break_rack_is_not_split_into_balls():
+    frame = table(STILL_BALLS)
+    cv2.fillConvexPoly(frame, np.array([(220, 100), (190, 155), (250, 155)]), (50, 90, 160))
+
+    found = find_balls(frame, ShotSettings(), empty_table())
+
+    np.testing.assert_allclose(
+        sorted(found.centres.tolist()), sorted((x, y) for x, y, _ in STILL_BALLS), atol=1
+    )
 
 
 def test_a_lighter_or_darker_picture_is_no_balls():
