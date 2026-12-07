@@ -2,7 +2,7 @@
 <!--
   First page of the table screen's browser (Edge in kiosk mode, see scripts/install-app-task.ps1). It is
   opened as a local file because the app may still be starting at logon: it waits until the app answers,
-  then opens the screen. Optional ?server=http://localhost:8000
+  then opens the screen. Use ?server=http://localhost:PORT to override the default port (8000).
 -->
 <html lang="en">
 <head>
@@ -18,13 +18,16 @@
   <p>Starting the pool trainer…</p>
   <script>
     "use strict";
-    const server = new URLSearchParams(location.search).get("server") || "http://localhost:8000";
+    const configuredServer = new URLSearchParams(location.search).get("server") ?? "";
+    const port = Number(/^http:\/\/localhost:(\d{1,5})\/?$/i.exec(configuredServer)?.[1]);
+    const server = new URL("http://localhost:8000");
+    if (port >= 1 && port <= 65535) server.port = String(port);
     // An image load works across origins from a local file, unlike reading a fetch response.
     function tryServer() {
       const probe = new Image();
-      probe.onload = () => location.replace(`${server}/screen`);
+      probe.onload = () => location.replace(new URL("/screen", server).href);
       probe.onerror = () => setTimeout(tryServer, 1000);
-      probe.src = `${server}/static/favicon.svg?t=${Date.now()}`;
+      probe.src = new URL(`/static/favicon.svg?t=${Date.now()}`, server).href;
     }
     tryServer();
   </script>
