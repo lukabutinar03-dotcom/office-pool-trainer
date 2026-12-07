@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 
+import cv2
 from delay_buffer import DelayBuffer
 from frames import Frame, Transform, decode, encode
 from history import FrameHistory
@@ -156,12 +157,10 @@ class Feed:
         while not self._stop.is_set():
             try:
                 source = self._open_source()
-            except OSError as e:
-                self._lost(str(e))
+            except (OSError, cv2.error) as e:
+                self._lost(f"{self.name}: {e}")
+                self._stop.wait(self._retry)
                 continue
-            if self.error is not None:
-                log.info("%s: connected", self.name)
-            self.error = None
             with self._lock:
                 self._buffer.clear()  # don't replay frames from before the gap
                 if self._history is not None:
@@ -169,17 +168,27 @@ class Feed:
             self._count_start = None
             try:
                 while not self._stop.is_set():
-                    frame = source.read()
+                    try:
+                        frame = source.read()
+                    except (OSError, cv2.error) as e:
+                        self._lost(f"{self.name}: reading frames failed: {e}")
+                        break
                     if frame is None:
                         self._lost(f"{self.name}: no frames")
                         break
                     self.add_frame(frame)
+                    if self.error is not None:
+                        log.info("%s: connected", self.name)
+                        self.error = None
             finally:
-                source.close()
+                try:
+                    source.close()
+                except (OSError, cv2.error):
+                    log.exception("%s: closing source failed", self.name)
+            self._stop.wait(self._retry)
 
     def _lost(self, message: str) -> None:
         self._live = None
         if message != self.error:
             log.warning("%s", message)
         self.error = message
-        self._stop.wait(self._retry)

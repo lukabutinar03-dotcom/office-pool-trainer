@@ -20,6 +20,7 @@ import argparse  # noqa: E402
 import logging  # noqa: E402
 import socket  # noqa: E402
 import sys  # noqa: E402
+import threading  # noqa: E402
 from collections.abc import Callable  # noqa: E402
 from logging.handlers import RotatingFileHandler  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -134,6 +135,21 @@ def setup_logging(log_file: str | None) -> None:
         Path(log_file).parent.mkdir(parents=True, exist_ok=True)
         handlers = [RotatingFileHandler(log_file, maxBytes=1_000_000, backupCount=3, encoding="utf-8")]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    if log_file:
+
+        def log_uncaught(exc_type, exc_value, traceback):
+            log.critical("Uncaught exception", exc_info=(exc_type, exc_value, traceback))
+
+        def log_thread_exception(args):
+            if args.exc_type is not SystemExit:
+                log.critical(
+                    "Uncaught exception in %s",
+                    args.thread.name,
+                    exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+                )
+
+        sys.excepthook = log_uncaught
+        threading.excepthook = log_thread_exception
     # Under pythonw (no console, as on the table PC) there is no stdout or stderr; give libraries somewhere
     # harmless to write.
     for name in ("stdout", "stderr"):

@@ -10,7 +10,7 @@ from feed import Feed
 from frames import LENS_CENTRE, LENS_FOCAL, Frame, Transform, make_transform, parse_crop
 from shot_replay import ClipSettings
 from shots import ShotSettings
-from sources import TEST_PATTERN, open_source
+from sources import TEST_PATTERN, source_opener
 
 FrameWatcher = Callable[[float, Frame], None]
 
@@ -257,7 +257,7 @@ def make_feed(
 ) -> Feed:
     return Feed(
         name,
-        lambda: open_source(spec, args.width, args.height, args.fps),
+        source_opener(spec, args.width, args.height, args.fps),
         args.delay,
         transform,
         args.jpeg_quality,
