@@ -54,6 +54,9 @@ LIGHT_RANGE = (0.5, MAX_LIGHT_RATIO)
 CORE = 0.8
 SPLIT_MOST = 4
 SPLIT_PIECE = 0.3
+MAX_CLUSTER_BALLS = 22  # a full snooker set
+MIN_CLUSTER_COVERAGE = 0.7  # only keep a partial split if most of the patch can be explained by balls
+DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # A ball rolling fast, blurred along its way (#40). The faster it rolls the longer and thinner its streak:
 # what stands out of it gets thinner as each spot sees the ball for less of the camera's exposure.
 STREAK_ACROSS = (0.5, 1.15)  # how wide a streak is across, in ball widths: not a cue, not an arm
@@ -175,8 +178,8 @@ def differs(small: Frame, table: TableArea, s: ShotSettings) -> np.ndarray | Non
         return None
     diff = lab - table.empty_lab
     h, w = diff.shape[:2]
-    tiny = cv2.resize(diff, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
-    size = max(3, round(s.surround * tiny.shape[1]) // 2 * 2 + 1)
+    tiny = cv2.resize(diff, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA)
+    size = max(3, round(DIFF_SURROUND_SCALE * s.surround * tiny.shape[1]) // 2 * 2 + 1)
     # OpenCV needs unsigned 8-bit pixels for large medians. Encode signed offsets about 128.
     encoded = np.clip(np.rint(tiny) + 128, 0, 255).astype(np.uint8)
     median = cv2.medianBlur(encoded, size).astype(np.float32) - 128
@@ -192,9 +195,44 @@ def touching_balls(blob: np.ndarray) -> list[np.ndarray]:
     cores = (from_edge >= CORE * from_edge.max()).astype(np.uint8)
     if cv2.connectedComponents(cores)[0] < 3:  # the background and one core
         return []
-    # Each pixel's nearest core: the zero pixels' components of `1 - cores` are the cores.
+    return split_at_cores(blob, cores)
+
+
+def split_at_cores(blob: np.ndarray, cores: np.ndarray) -> list[np.ndarray]:
+    """Assign each foreground pixel to its nearest core."""
     _, nearest = cv2.distanceTransformWithLabels(1 - cores, cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_CCOMP)
     return [((nearest == k) & (blob > 0)).astype(np.uint8) for k in np.unique(nearest[cores > 0])]
+
+
+def crowded_balls(
+    blob: np.ndarray, raw: np.ndarray, picture: Frame, smallest: float, diameter: float
+) -> list[np.ndarray]:
+    """Find separate ball centres in a dense cluster. Use the original gaps and colour edges as
+    boundaries for the centre search, then use the cleaned foreground to measure the pieces."""
+    lab = cv2.cvtColor(picture, cv2.COLOR_BGR2LAB)
+    edges = cv2.Canny(lab, 70, 130)
+    foreground = np.pad((raw > 0) & (blob > 0), 1).astype(np.uint8)
+    if not foreground.any():
+        return []
+    interiors = foreground & np.pad(edges == 0, 1)
+    distances = cv2.distanceTransform(foreground, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    from_edge = cv2.distanceTransform(interiors, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    # Colour edges can also be markings on a ball. Give them less weight than gaps in the foreground.
+    distances = np.minimum(distances, from_edge + 2.0)
+    if not diameter:
+        # With no isolated ball to measure, estimate the scale from the larger interiors.
+        diameter = max(smallest, 2 * float(np.percentile(distances[distances > 0], 99)))
+    # A centre is the deepest point within about one ball radius. Nearby stripe edges and narrow
+    # gaps should not become their own centres. A wide flat ridge has no distinct centre.
+    radius = max(1, round(0.45 * diameter))
+    nearby = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+    peaks = ((distances == cv2.dilate(distances, nearby)) & (distances >= 0.26 * diameter)).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(peaks)
+    if not 2 <= count - 1 <= MAX_CLUSTER_BALLS:
+        return []
+    if np.any(stats[1:, 2:4] > radius):
+        return []
+    return split_at_cores(np.pad(blob, 1), peaks)
 
 
 def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
@@ -241,7 +279,8 @@ def find_balls(
         near_edge = table.from_edge < s.edge * cloth_width
     # Closing fills in balls whose colour is partly close to the cloth's (a blue ball on blue cloth).
     kernel = np.ones((3, 3), np.uint8)
-    holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
+    raw = holes
+    holes = cv2.morphologyEx(cv2.morphologyEx(raw, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
     pocket_min = min(s.pocket_ball_min * cloth_width, largest)
@@ -292,14 +331,35 @@ def find_balls(
     single = [width for _, _, _, width, ok, parts in blobs if ok and not parts]
     usual = float(np.median(single)) if single else ball_width
     balls, others = [], []
-    for bx, by, mask, _, ok, parts in blobs:
+    for bx, by, mask, width, ok, parts in blobs:
+        if (
+            not parts
+            and width >= max(np.sqrt(2) * smallest, 1.35 * usual)
+            and width <= np.sqrt(MAX_CLUSTER_BALLS) * (usual * (1 + SPLIT_PIECE) if usual else largest)
+        ):
+            bh, bw = mask.shape
+            region = np.s_[by : by + bh, bx : bx + bw]
+            candidates = crowded_balls(mask, raw[region], small[region], smallest, usual)
+            covered = 0
+            for part in candidates:
+                area = int(part.sum())
+                part_width = np.sqrt(4 * area / np.pi)
+                if ball_like(*cv2.boundingRect(part)[2:], area) and (
+                    not usual or abs(part_width / usual - 1) <= SPLIT_PIECE
+                ):
+                    parts.append(part)
+                    covered += area
+            if len(parts) != len(candidates) and (
+                len(candidates) <= SPLIT_MOST or covered < MIN_CLUSTER_COVERAGE * mask.sum()
+            ):
+                parts = []
         if parts:
             kept_parts = []
             for part in parts:
-                width = np.sqrt(4 * int(part.sum()) / np.pi)
-                if pocket_size_ok(bx - 1, by - 1, part, width):
-                    kept_parts.append((part, width))
-            if not usual or all(abs(width / usual - 1) <= SPLIT_PIECE for _, width in kept_parts):
+                part_width = np.sqrt(4 * int(part.sum()) / np.pi)
+                if pocket_size_ok(bx - 1, by - 1, part, part_width):
+                    kept_parts.append((part, part_width))
+            if not usual or all(abs(part_width / usual - 1) <= SPLIT_PIECE for _, part_width in kept_parts):
                 balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
                 continue
         if ok:

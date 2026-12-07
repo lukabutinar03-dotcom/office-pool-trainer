@@ -59,9 +59,9 @@ it was replaced by this one.
 3. **Balls** are what **differs from the empty table** (#55): every pixel is compared with the empty
    table's picture at the same spot, and those at least `--ball-differ` (30, a CIELAB distance) from it are
    marked as candidates. The finder subtracts the median colour difference in each pixel's neighbourhood
-   before applying that threshold. This compensates for gradual changes across the table from daylight and camera
-   exposure. The empty picture also captures the cushions, the line under their noses and the pockets, so
-   the finder can search those areas too.
+   before applying that threshold. The neighbourhood spans about 16 % of the picture by default so the balls
+   in a tight rack do not dominate the estimate of daylight and camera exposure. The empty picture also
+   captures the cushions, the line under their noses and the pockets, so the finder can search those areas too.
 
    That matters at the cushions. The camera sees each ball from above, so a ball lying against a cushion
    shows over the cushion's face, past its nose, and on the long sides past the cloth's edge too, where the
@@ -80,12 +80,10 @@ it was replaced by this one.
    Balls are the patches of such pixels as wide as a ball (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the
    cloth's width), round or oval and mostly filled. `--straighten` stretches the picture towards its edges,
    so a ball near a cushion looks like an oval up to about 1.8 times as wide as tall; `--ball-aspect` (2.2) is
-   the most a ball may be. **Balls touching** make one patch: one more than 1.25 times as wide as the other
-   balls, or not ball-shaped, and at most four balls big, is cut into its balls where it is narrowest (each
-   ball's middle is where the patch is at least 0.8 of its widest from its edge; every pixel goes to the
-   nearest middle). Each piece must be a ball as wide as the others, give or take 30 %, or the patch is left
-   whole. A cue or an arm over the cloth is long and thin or much bigger, so it is not a ball; a hand covering
-   a ball hides it, which is not movement either.
+   the most a ball may be. **Balls touching** make one patch. The finder first tries narrow joins to split
+   groups of up to four balls. For a dense group such as a break rack, it looks for separate centres using
+   the gaps in the foreground and the colour edges between balls. It assigns pixels to the nearest centre.
+   The pieces must look like individual balls and be within 30 % of the usual ball width when it is known.
 
    Until the table is learnt, there is no empty table to compare with, so balls are what **stands out from
    the cloth around them**: every pixel is compared with the typical colour (the median) of a square
@@ -149,10 +147,9 @@ kept as long as the pictures (`--history`).
 
 ## What fools it
 - **Balls hidden for a moment.** A player's arm or body over a ball hides it; when it shows again in the
-  same place it has not moved. Two balls touching are cut apart where the patch is narrowest; balls frozen
-  together at an angle with their shadows can make an even sausage with no narrow part, which is left whole
-  and counts as no ball until they part. A rack is far too big to cut and counts as no balls. A ball that rolls under an arm is lost for those frames, and the shot may end early if it stays
-  hidden for longer than `--shot-still`.
+  same place it has not moved. Touching balls may still be missed if shadows, motion blur or similar
+  colours hide their boundaries. A ball that rolls under an arm is lost for those frames, and the shot may
+  end early if it stays hidden for longer than `--shot-still`.
 - **Racking and placing balls by hand** move balls too. Racking takes longer than `--shot-longest` and is
   ignored; putting the cue ball back on the spot is a short "shot" and gets a short replay.
 - **Shadows.** Someone leaning over the table casts a shadow that differs from the empty table. It is much
@@ -207,9 +204,8 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 
 - **Fewer balls found than are on the table:** look at where they are. The screen's virtual table (key `v`)
   shows which ones on the running app: it draws only the balls that are found, and the table as locked, and
-  puts the balls of the game that were not found in a tray under the table. A rack is one patch, which is
-  not a ball, so it shows up empty until the balls are apart. Balls of a colour close to the cloth's: lower
-  `--ball-differ`. A ball against a cushion not found: was the table learnt with it lying there (see the
+   puts the balls of the game that were not found in a tray under the table. Balls of a colour close to the
+   cloth's: lower `--ball-differ`. A ball against a cushion not found: was the table learnt with it lying there (see the
   limits above)? A different camera height changes the ball size: adjust `--ball-min` and `--ball-max`.
 - **A ball with the wrong number, or a "?", on the virtual table:** the balls are told apart by colour and by
   how much of them is white (`replay/layout.py`), against the usual colours of a set (`replay/game_kinds.py`).
