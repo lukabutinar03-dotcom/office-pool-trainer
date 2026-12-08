@@ -106,6 +106,17 @@ class ShotReplay:
         self._playback: Playback | None = None
         self._listeners: list[Callable[[Shot, float], None]] = []
         self._clip_listeners: list[Callable[[Clip, float], None]] = []
+        self._buffer_has_frame: Callable[[float], bool] | None = None
+        self._load_last: Callable[[Clip | None], SavedReplay | None] | None = None
+
+    def replay_sources(
+        self,
+        buffer_has_frame: Callable[[float], bool],
+        load_last: Callable[[Clip | None], SavedReplay | None] | None,
+    ) -> None:
+        """Connect the manual replay command to the table feed and optional archive."""
+        self._buffer_has_frame = buffer_has_frame
+        self._load_last = load_last
 
     def add_listener(self, listener: Callable[[Shot, float], None]) -> None:
         """Call `listener(shot, now)` whenever a shot ends (the game's turns, see games.py). Both are on this
@@ -189,12 +200,23 @@ class ShotReplay:
         return playback.saved.frame(feed, playback.position(now))
 
     def replay_last(self) -> bool:
-        """Play the last shot again. False when there has been no shot yet."""
+        """Replay the last shot from the buffer or the corresponding saved clip."""
         with self._lock:
-            if self._last is None:
+            clip, now = self._last, self._clock()
+            if clip is not None and self._buffer_can_replay(clip, now):
+                self._playback = self._playback_for(clip, now)
+                return True
+        saved = self._load_last(clip) if self._load_last is not None else None
+        with self._lock:
+            if saved is None or self._last is not clip:
                 return False
-            self._playback = self._playback_for(self._last, self._clock())
+            self._playback = Playback(Clip(saved.id, 0.0, saved.duration), self._clock(), saved=saved)
             return True
+
+    def _buffer_can_replay(self, clip: Clip, now: float) -> bool:
+        # The requested frame advances at the same rate as the history cutoff.
+        in_history = self._history is None or now - clip.start < self._history
+        return in_history and (self._buffer_has_frame is None or self._buffer_has_frame(clip.start))
 
     def skip(self) -> bool:
         """Stop the replay that is playing. False when none is."""

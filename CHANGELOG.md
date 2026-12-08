@@ -2,6 +2,13 @@
 All notable changes are listed here. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+### Fixed
+- Delayed pots and fouls stay tied to the rack that was open on the phone.
+- Pots after a manual turn change count toward the new player's run.
+- Camera capture retries after a frame cannot be processed, and calibration follows the selected source.
+- Replay last shot uses the archived footage after the live buffer expires or the app restarts.
+- The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
+
 ### Added
 - **Saved replays** on the table screen (#74). Every detected shot is saved automatically under `--data`.
   The latest 100 replays stay playable after a restart. Saving another replay removes the oldest one.

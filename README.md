@@ -95,7 +95,8 @@ screen shows the scores, today's tally and the game clock. The remote also has *
 *Skip replay* and *End game*,
 which asks who won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
 remote offers *Rematch* with the same players. Any number of phones can be remotes at once; a tap sent from an
-out-of-date view is refused and the phone redraws (see
+out-of-date view is refused and the phone redraws. Multiple phones can still record pots and fouls
+in the same rack, and a delayed scoring tap stays tied to that rack (see
 [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md), point 4).
 
 **Keeping score.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
@@ -103,7 +104,8 @@ under the player who fouled; then, if you like, tap what kind of foul it was (in
 points unless you change it). *Undo* stays at the bottom of the remote and takes back the last action
 shown beside it. The app passes the turn when the balls stop after a shot with no *Potted* for the player
 at the table, or with a foul. Both screens mark the current player with an *At the table* label and show
-their current run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it right (see
+their current run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it
+right and starts a fresh run for the player taking over (see
 [decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
 
 **Sound and animations.** The screen marks what just happened with a short animation: a ball drops past the
@@ -170,7 +172,8 @@ shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` fu
 
 Open **Saved replays** on the table screen to play an earlier shot. Every detected shot is saved
 automatically, with the stroke camera when available. The list shows the newest shots first and survives
-restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
+restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted. **Replay last
+shot** can use the saved copy after the live buffer expires or the app restarts.
 
 The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
 takes it for: big enough to read, with the pool balls' numbers and stripes. The balls of the set it did not

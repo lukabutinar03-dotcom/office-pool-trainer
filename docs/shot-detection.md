@@ -48,8 +48,9 @@ it was replaced by this one.
 
    The table is saved in `table.json` in the `--data` folder, and the empty table's picture next to it in
    `table-empty.png`, with the size of the small picture and the camera options that shape the picture
-   (`--width`, `--height`, `--rotate`, `--crop`, `--straighten`, `--lens-focal`, `--lens-centre`, `--tilt`,
-   `--shot-width`), and used again on every start, so a restart or a deploy doesn't learn it again. When one
+   (`--camera`, `--width`, `--height`, `--rotate`, `--crop`, `--straighten`, `--lens-focal`, `--lens-centre`,
+   `--tilt`, `--shot-width`), and used again on every start. The next restart relearns older references that
+   have no source fingerprint. When one
    of those options changes, or `table-empty.png` is missing (a `table.json` saved before #55), it is learnt
    again by itself. **If the camera itself is moved, or the light over the table changes for good, delete
    `table.json`**: the app learns the table again when it next starts (on the table PC, restart the app task,

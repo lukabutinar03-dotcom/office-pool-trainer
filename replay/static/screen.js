@@ -526,7 +526,7 @@ let offline = false;
 function goOffline() {
   offline = true;
   $("#offline").hidden = false;
-  for (const img of document.querySelectorAll("img")) setStream(img, null);
+  for (const panel of Object.values(panels)) setStream(panel.querySelector(":scope > img"), null);
   showProgress(null);
 }
 
@@ -556,9 +556,14 @@ async function poll() {
 // Replay last shot and Skip go to the server, so every screen follows.
 async function shotCommand(action) {
   try {
-    await fetch(`/api/shots/${action}`, { method: "POST" });
+    const response = await fetch(`/api/shots/${action}`, { method: "POST" });
+    if (!response.ok) throw new Error();
+    if (action === "replay") {
+      const result = await response.json();
+      note(result.replaying ? "" : "No shot footage available yet.");
+    }
   } catch {
-    // offline: the next poll shows it
+    note("The replay command failed. Try again.");
   }
 }
 

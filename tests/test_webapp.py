@@ -233,6 +233,8 @@ def test_shot_replay_status_skip_and_replay_last(feeds):
         assert client.post("/api/shots/skip").json() == {"skipped": True}
         assert client.get("/api/status").json()["shots"]["replay"] is None
         assert client.post("/api/shots/skip").json() == {"skipped": False}
+        assert client.post("/api/shots/replay").json() == {"replaying": False}  # no buffered footage
+        feeds[0].history[9.0] = b"shot frame"
         assert client.post("/api/shots/replay").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"]["position"] == 0.0
 

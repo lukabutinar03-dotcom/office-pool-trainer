@@ -85,6 +85,7 @@ class ReplayArchive:
                     PRIMARY KEY (replay, feed, position)
                 ) WITHOUT ROWID;
             """)
+        self._latest_saved: tuple[Clip, int] | None = None
         self._stopping = threading.Event()
         self._capture = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-capture")
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-archive")
@@ -153,6 +154,7 @@ class ReplayArchive:
                     )""",
                     (REPLAY_LIMIT,),
                 )
+            self._latest_saved = (clip, replay)
         except Exception:
             log.exception("shot %d: could not save replay", clip.number)
 
@@ -163,12 +165,20 @@ class ReplayArchive:
                 for row in db.execute("SELECT id, recorded_at, duration FROM replays ORDER BY id DESC")
             ]
 
-    def load(self, replay_id: int) -> SavedReplay | None:
+    def load_last(self, clip: Clip | None) -> SavedReplay | None:
+        """Load the exact in-process clip, or the latest saved one after a restart."""
+        if clip is None:
+            return self.load(None)
+        saved = self._latest_saved
+        return self.load(saved[1]) if saved is not None and saved[0] is clip else None
+
+    def load(self, replay_id: int | None) -> SavedReplay | None:
         with self._connect() as db:
             rows = db.execute(
-                """SELECT duration, feed, position, jpeg
+                """SELECT replays.id, duration, feed, position, jpeg
                    FROM replays JOIN frames ON replays.id = frames.replay
-                   WHERE replays.id = ? ORDER BY feed, position""",
+                   WHERE replays.id = COALESCE(?, (SELECT MAX(id) FROM replays))
+                   ORDER BY feed, position""",
                 (replay_id,),
             )
             first = rows.fetchone()
@@ -177,4 +187,4 @@ class ReplayArchive:
             frames: dict[str, list[tuple[float, bytes]]] = {}
             for row in chain((first,), rows):
                 frames.setdefault(row["feed"], []).append((row["position"], row["jpeg"]))
-            return SavedReplay(replay_id, first["duration"], frames)
+            return SavedReplay(first["id"], first["duration"], frames)

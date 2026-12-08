@@ -127,6 +127,8 @@ class Feed:
     def add_frame(self, frame: Frame) -> None:
         """Store one frame from the source. Called by the reader thread; public so it can be tested."""
         frame = self._transform(frame)
+        if not frame.size:
+            raise ValueError("the crop is outside the camera image")
         item = encode(frame, self._quality)
         now = self._clock()
         with self._lock:
@@ -186,7 +188,11 @@ class Feed:
                     if frame is None:
                         self._lost(f"{self.name}: no frames")
                         break
-                    self.add_frame(frame)
+                    try:
+                        self.add_frame(frame)
+                    except (ValueError, cv2.error) as error:
+                        self._lost(f"{self.name}: processing frames failed: {error}")
+                        break
                     if self.error is not None:
                         log.info("%s: connected", self.name)
                         self.error = None

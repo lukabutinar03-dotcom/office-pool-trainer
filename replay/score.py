@@ -8,9 +8,9 @@ Turns (0003 point 6). The game starts with the breaker at the table. A detected 
 the table when it starts, and its taps are the ones made from its start until the next shot starts (so a
 *Potted* tapped while the balls are still rolling, or just after, counts for that shot). When a shot's taps
 are in, the shooter keeps the table if they include a *Potted* for the shooter and no *Foul* by the shooter;
-otherwise the opponent comes to the table. A *Swap turn* in a shot's taps then hands the table over once more.
-Taps made before the first shot was detected count for the breaker, but no turn passes on them: there was no
-shot.
+otherwise the opponent comes to the table. The first *Swap turn* in a window settles that detected shot
+using its taps so far. Manual swaps then hand the table over in tap order, and later pots count toward the
+new holder's run. Before the first detected shot, only manual swaps pass the table.
 
 A run (a break in snooker) is what the player at the table potted since they came to the table: balls in pool,
 points in a kind scored in points (snooker). What differs between kinds comes from game_kinds.py.
@@ -84,27 +84,33 @@ def score(game: Game, shot_starts: list[float], taps: list[Tap]) -> Score:
         windows[bisect_right(starts, tap.made_at)].append(tap)
 
     holder = game.breaker
-    shooter_before: int | None = None
     run = 0
     for number, window in enumerate(windows):
-        shooter = holder
-        if shooter != shooter_before:
-            run = 0
-        run += sum((t.points if points else 1) for t in window if t.action == "pot" and t.player == shooter)
-        side = by_player[shooter]
-        side.best_run = max(side.best_run, run)
-        if number > 0:
-            potted = any(t.action == "pot" and t.player == shooter for t in window)
-            fouled = any(t.action == "foul" and t.player == shooter for t in window)
-            holder = shooter if potted and not fouled else game.opponent(shooter)
-        if sum(t.action == "swap" for t in window) % 2:
+        pending_shot = number > 0
+        potted = fouled = False
+        for tap in window:
+            if tap.action == "swap":
+                # Settle the detected shot first, as the remote did before offering the swap.
+                if not pending_shot or (potted and not fouled):
+                    holder = game.opponent(holder)
+                run = 0
+                pending_shot = False
+            elif tap.player == holder:
+                if tap.action == "pot":
+                    potted = True
+                    run += tap.points if points else 1
+                    side = by_player[holder]
+                    side.best_run = max(side.best_run, run)
+                else:
+                    fouled = True
+        if pending_shot and (not potted or fouled):
             holder = game.opponent(holder)
-        shooter_before = shooter
+            run = 0
 
     return Score(
         sides=sides,
         turn=holder,
-        run=run if holder == shooter_before else 0,
+        run=run,
         shots=len(starts),
         last_tap=taps[-1] if taps else None,
     )

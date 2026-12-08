@@ -112,6 +112,20 @@ def test_a_failed_transaction_saves_nothing(store):
     assert store.players() == []
 
 
+def test_a_failed_commit_rolls_back_before_the_next_command(store):
+    previous = store.add_player("Ana", now=1.0)
+    with pytest.raises(sqlite3.IntegrityError), store.transaction():
+        store._db.execute("PRAGMA defer_foreign_keys = ON")
+        store.add_player("Bor", now=2.0)
+        store.start_game("8-ball", previous.id, 999, previous.id, now=2.0)
+
+    assert not store._db.in_transaction
+    assert store.players() == [previous]
+    with store.transaction():
+        store.add_player("Cene", now=3.0)
+    assert [player.name for player in store.players()] == ["Ana", "Cene"]
+
+
 def test_games_and_wins_between_two_players(store):
     ana, bor, cene = (store.add_player(n, now=0.0).id for n in ("Ana", "Bor", "Cene"))
     g = store.start_game("8-ball", ana, bor, ana, now=100.0)
