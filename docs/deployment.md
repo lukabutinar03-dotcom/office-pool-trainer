@@ -10,7 +10,8 @@ merge to main -> GitHub runs .github/workflows/deploy.yml
 ```
 
 The current release keeps running while staging and startup import checks run. If switching files or
-starting the scheduled task fails, the deploy restores the previous app and Python environment. The
+starting the scheduled task fails, the deploy restores the previous app and Python environment. It
+copies the app files into the existing directory and leaves any app-local data in place. The
 runner needs space for both releases during deployment. A rollback failure keeps the staged files
 under the app directory for manual recovery.
 

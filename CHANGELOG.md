@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Windows deployments can replace app files while the app directory is still open.
 - Delayed pots and fouls stay tied to the rack that was open on the phone.
 - Pots after a manual turn change count toward the new player's run.
 - Camera capture retries after a frame cannot be processed, and calibration follows the selected source.

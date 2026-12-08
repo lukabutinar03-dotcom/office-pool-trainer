@@ -42,6 +42,15 @@ function Assert-LastExit([string]$what, [int]$maxOk = 0) {
     if ($LASTEXITCODE -gt $maxOk) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
 
+# Keep the existing app directory in place. Windows can refuse to rename an open directory
+# even when the files being deployed can be replaced. The data folders stay outside the mirror.
+function Copy-AppFiles([string]$source, [string]$destination, [string]$step) {
+    robocopy $source $destination /MIR /R:2 /W:1 /XJ /IS /IT /NFL /NDL /NJH /NJS /NP `
+        /XD .git .github .venv __pycache__ .pytest_cache .ruff_cache .claude tests docs .githooks data `
+        /XF .git .sensitive-patterns AGENTS.md
+    Assert-LastExit $step 7
+}
+
 # A warning on the deploy's page in GitHub Actions too, not only in its log. The logs of this public repo are
 # public, so a warning never names the PC's settings (camera addresses, network).
 function Write-DeployWarning([string]$title, [string]$message) {
@@ -80,16 +89,14 @@ $stagedPython = Join-Path $stagedVenv 'Scripts\python.exe'
 $previousApp = Join-Path $stage 'previous-app'
 $previousVenv = Join-Path $stage 'previous-venv'
 $stagedVersion = Join-Path $stage 'version.txt'
-$installedApp = $false
+$appCopyStarted = $false
 $installedVenv = $false
-$movedData = $false
 $attemptedStart = $false
 $keepStage = $false
 
 try {
     New-Item -ItemType Directory -Path $stage | Out-Null
-    robocopy $repo $stagedApp /E /NFL /NDL /NJH /NJS /NP /XD .git .github .venv __pycache__ .pytest_cache .ruff_cache .claude tests docs .githooks data /XF .sensitive-patterns AGENTS.md
-    Assert-LastExit 'copy' 7
+    Copy-AppFiles $repo $stagedApp 'stage app files'
 
     # Use the installed Python when possible to keep the runtime version stable across releases.
     if (Test-Path -LiteralPath $python) {
@@ -106,6 +113,9 @@ try {
     Assert-LastExit 'window app startup check'
     Set-Content -LiteralPath $stagedVersion -Value $version
 
+    New-Item -ItemType Directory -Path $previousApp | Out-Null
+    if (Test-Path -LiteralPath $app) { Copy-AppFiles $app $previousApp 'back up app files' }
+
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     $restartPrevious = $task -and $task.State -in ('Running', 'Queued')
     try {
@@ -113,19 +123,12 @@ try {
             Stop-ScheduledTask -TaskName $TaskName
             Wait-AppTask 'Ready'
         }
-        if (Test-Path -LiteralPath $app) { Move-Item -LiteralPath $app -Destination $previousApp }
         if (Test-Path -LiteralPath $venv) { Move-Item -LiteralPath $venv -Destination $previousVenv }
-        Move-Item -LiteralPath $stagedApp -Destination $app
-        $installedApp = $true
         Move-Item -LiteralPath $stagedVenv -Destination $venv
         $installedVenv = $true
 
-        # The scheduled task points at the stable app and .venv paths, including on existing installs.
-        $legacyData = Join-Path $previousApp 'data'
-        if (Test-Path -LiteralPath $legacyData) {
-            Move-Item -LiteralPath $legacyData -Destination (Join-Path $app 'data')
-            $movedData = $true
-        }
+        $appCopyStarted = $true
+        Copy-AppFiles $stagedApp $app 'install app files'
 
         if ($task -and $task.State -ne 'Disabled') {
             $attemptedStart = $true
@@ -151,10 +154,8 @@ try {
                 Stop-ScheduledTask -TaskName $TaskName
                 Wait-AppTask 'Ready'
             }
-            if ($movedData) { Move-Item -LiteralPath (Join-Path $app 'data') -Destination $legacyData }
             if ($installedVenv) { Move-Item -LiteralPath $venv -Destination $stagedVenv }
-            if ($installedApp) { Move-Item -LiteralPath $app -Destination $stagedApp }
-            if (Test-Path -LiteralPath $previousApp) { Move-Item -LiteralPath $previousApp -Destination $app }
+            if ($appCopyStarted) { Copy-AppFiles $previousApp $app 'restore app files' }
             if (Test-Path -LiteralPath $previousVenv) { Move-Item -LiteralPath $previousVenv -Destination $venv }
             if ($restartPrevious -and (Get-ScheduledTask -TaskName $TaskName).State -ne 'Running') {
                 Start-ScheduledTask -TaskName $TaskName
