@@ -75,6 +75,20 @@ def test_every_pool_ball_is_told_by_its_colour_and_stripe(kind):
     assert layout["game"]["balls"]["9"]["stripe"] and not layout["game"]["balls"]["8"]["stripe"]
 
 
+def test_shaded_yellow_solid_alongside_a_yellow_stripe():
+    positions = [(100, 100, "1"), (300, 180, "9")]
+    frame = picture("8-ball", positions)
+    centre = (100 * SCALE, 100 * SCALE)
+    cv2.circle(frame, centre, round(RADIUS), (0, 196, 255), -1)
+    # A lighting gradient across the solid shifts its median towards orange.
+    ys, xs = np.ogrid[: frame.shape[0], : frame.shape[1]]
+    inside = (xs - centre[0]) ** 2 + (ys - centre[1]) ** 2 <= RADIUS**2
+    green = np.clip(155 + (xs - centre[0]) * 5, 65, 200)
+    frame[:, :, 1][inside] = np.broadcast_to(green, inside.shape)[inside]
+    layout = table_layout(frame, ShotSettings(), GAME_KINDS["8-ball"])
+    assert [b["ball"] for b in sorted(layout["balls"], key=lambda b: b["x"])] == ["1", "9"]
+
+
 def test_a_cue_ball_with_tinted_edges_and_a_real_green_stripe():
     positions = [(150, 120, "cue"), (350, 120, "14")]
     frame = picture("8-ball", positions)

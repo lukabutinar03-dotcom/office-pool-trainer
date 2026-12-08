@@ -60,6 +60,20 @@ across the original frames. Original-pixel colour sampling gave the same label e
 straightening. The original-camera timings use 20 repeats per frame on the table PC while the test
 suite was running. Absolute timings across runs reflect different workloads.
 
+### Follow-up on ball identification
+
+In the second original layout, the median BGR sample from the solid yellow 1 was about
+(0, 159, 255) on the first frame. Its better-lit half measured (0, 185, 255), closer to the
+yellow reference (0, 194, 242). Measuring bright pigments from the better-lit half after
+excluding white highlights identified the 1 in all six frames in all five modes. Dark pigments
+retain the median. The original-frame error count fell from 26/26 to 20/26 for each mode.
+
+On the first frame of that layout, the cue and yellow 9 both had zero measured white share.
+Both appeared yellow near the pockets. The cue was missed as an identity on all 14 frames and
+the 9 on all six. A separate cue-only placement with a projected empty reference retained all
+six correct cue labels in every mode. Proxy label counts and the real straightened baseline
+also held steady. A second original placement with a confirmed yellow pair is still needed.
+
 ## Historical fixture results
 
 The repository's real empty-table and cushion captures are already straightened and reduced to

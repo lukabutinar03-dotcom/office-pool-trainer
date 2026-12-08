@@ -92,7 +92,14 @@ def measure_pixels(
     white = (hsv[:, 1] <= WHITE_SATURATION) & (hsv[:, 2] >= WHITE_VALUE)
     share = float(white.mean())
     coloured = pixels[~white]
-    colour = np.median(coloured if len(coloured) >= COLOURED_LEAST * len(pixels) else pixels, axis=0)
+    has_pigment = len(coloured) >= COLOURED_LEAST * len(pixels)
+    colour = np.median(coloured if has_pigment else pixels, axis=0)
+    if has_pigment and colour.max() >= WHITE_VALUE:
+        # Shadows shift bright pigments towards darker neighbours in the palette.
+        # Sample the better-lit half after removing white highlights. Dark balls
+        # keep their median so reflections do not determine their colour.
+        brightness = coloured.sum(axis=1)
+        colour = np.median(coloured[brightness >= np.median(brightness)], axis=0)
     core = white[distance_squared <= (radius * CUE_CORE / BALL_CORE) ** 2]
     return colour, share, float(core.mean()) if core.size else 0.0
 
