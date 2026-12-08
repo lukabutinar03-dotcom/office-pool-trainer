@@ -153,6 +153,16 @@ def test_on_the_locked_table_pockets_are_not_balls_and_a_ball_against_the_cushio
     ]
 
 
+def test_tilted_ball_and_thin_diagonal_mark_at_the_cushion() -> None:
+    frame = table()
+    centre = (LEFT + 6, TOP + 25)
+    cv2.ellipse(frame, centre, (10, 4), 40, 0, 360, WHITE, -1, cv2.LINE_AA)
+    # This mark also has a ball-sized area, but is too elongated in its own orientation.
+    cv2.ellipse(frame, (LEFT + 6, 180), (13, 2), 40, 0, 360, WHITE, -1, cv2.LINE_AA)
+    found = find_balls(frame, ShotSettings(), locked().area)
+    np.testing.assert_allclose(found.centres, [centre], atol=1)
+
+
 def test_cue_ball_just_beyond_the_shaft_is_kept():
     frame = table([(230, 160, WHITE)])
     cv2.line(frame, (0, 160), (219, 160), CUE, 3)

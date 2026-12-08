@@ -81,11 +81,13 @@ it was replaced by this one.
    clips the cue shaft into a ball-sized patch, the finder can still identify it as part of the shaft (#73).
 
    Balls are the patches of such pixels as wide as a ball (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the
-   cloth's width), round or oval and mostly filled. `--straighten` stretches the picture towards its edges,
-   so a ball near a cushion looks like an oval up to about 1.8 times as wide as tall; `--ball-aspect` (2.2) is
-   the most a ball may be. **Balls touching** make one patch. The finder first tries narrow joins to split
-   groups of up to four balls. For a dense group such as a break rack, it looks for separate centres using
-   the gaps in the foreground and the colour edges between balls. It assigns pixels to the nearest centre.
+   cloth's width), round or oval and mostly filled. `--straighten` can make a ball near a cushion look oval.
+   If a patch within one ball width of the edge fills too little of its upright box, the finder fits a box
+   at the patch's own angle. The patch must fill at least 60 % of that box by default, and its longer side
+   can be at most `--ball-aspect` (2.2) times its shorter side. **Balls touching** make one patch. The finder
+   first tries narrow joins to split groups of up to four balls. For a dense group such as a break rack, it
+   looks for separate centres using gaps in the foreground and colour edges between balls. It assigns pixels
+   to the nearest centre.
    The pieces must look like individual balls and be within 30 % of the usual ball width when it is known.
 
    Until the table is learnt, there is no empty table to compare with, so balls are what **stands out from
