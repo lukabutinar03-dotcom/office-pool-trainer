@@ -105,6 +105,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Reject cue-stick fragments that look like balls when the cue crosses a cushion (#73).
 - Keep keyboard-focused controls visible in the phone remote and saved replay list. Show the phone
   remote address next to the QR code so players can type it.
 - The shot streams resume live frames as soon as a replay ends (#41).

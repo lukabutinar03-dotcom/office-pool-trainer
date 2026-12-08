@@ -153,6 +153,13 @@ def test_on_the_locked_table_pockets_are_not_balls_and_a_ball_against_the_cushio
     ]
 
 
+def test_cue_ball_just_beyond_the_shaft_is_kept():
+    frame = table([(230, 160, WHITE)])
+    cv2.line(frame, (0, 160), (219, 160), CUE, 3)
+    found = find_balls(frame, ShotSettings(), locked().area)
+    np.testing.assert_allclose(found.centres, [(230, 160)], atol=1)
+
+
 def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():
     frame = table(STILL_BALLS, jeans=260)
     # Taken alone, the jeans join the cloth and the button on them looks like a ball.

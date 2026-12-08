@@ -446,6 +446,22 @@ def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
     assert white[0] > 0.3  # the white ball against the left cushion (0.0 to 0.1 before)
 
 
+def test_cue_crossing_the_cushion_does_not_add_a_ball():
+    empty = cv2.imread(str(FRAMES / "empty-table.png"))
+    area = learn(TableLock(ShotSettings()), [empty] * 20)
+    assert area is not None
+    frame = cv2.imread(str(FRAMES / "cue-by-the-cushion.png"))
+    found = find_balls(frame, ShotSettings(), area)
+    # The cue crosses the left cushion at (42, 80). The nearby yellow ball at (45, 45) is real.
+    expected = [
+        (45, 45), (380, 88), (417, 101), (439, 106), (283, 127), (283, 155),
+        (47, 192), (411, 191), (449, 231), (118, 239), (49, 242),
+    ]  # fmt: skip
+    assert len(found) == len(expected)
+    for x, y in expected:
+        assert min(np.hypot(x - fx, y - fy) for fx, fy in found.centres) <= 2
+
+
 def test_with_the_lamp_off_there_are_no_balls():
     # At the table in the evening the picture is black: all of the table differs from the empty table.
     area = empty_table()
