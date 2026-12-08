@@ -80,6 +80,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- Deployments stage dependencies before stopping the table and restore the previous release if cutover fails.
 - Make the table score and current turn easier to read, and group camera views and replay controls (#76).
   The phone remote keeps *Start game* or *Undo* at the bottom and confirms scores, fouls and corrections.
 - The table is locked in place (#50). The camera doesn't move, so the app learns where the table is from its
