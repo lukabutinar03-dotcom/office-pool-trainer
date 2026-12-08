@@ -42,6 +42,7 @@ jobs:
         run: |
           node tests/js/test_effects.js
           node tests/js/test_kiosk_start.js
+          node tests/js/test_reconnect.js
 
   sensitive-data:
     runs-on: ubuntu-latest

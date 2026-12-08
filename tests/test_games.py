@@ -68,7 +68,14 @@ def send(
     table: Table, action: str, version: int | None = None, command_id: str | None = None, **args
 ) -> dict:
     """A tap on a remote that shows the current state (unless `version` says otherwise)."""
-    command = {"id": command_id or next(ids), "action": action, "version": table.version, **args}
+    game = table.view()["game"]
+    command = {
+        "id": command_id or next(ids),
+        "action": action,
+        "version": table.version,
+        "game": game["id"] if game else None,
+        **args,
+    }
     if version is not None:
         command["version"] = version
     return table.command(command)
@@ -383,6 +390,19 @@ def test_two_phones_scoring_at_once_both_count(table):
     ok(send(table, "pot", version=seen, player=ana))
     ok(send(table, "pot", version=seen, player=bor))
     assert scores(table) == [1, 1]
+
+
+@pytest.mark.parametrize("action", ["pot", "foul"])
+def test_delayed_scoring_taps_cannot_land_in_a_rematch(table, action):
+    ana, bor = start(table, "Ana", "Bor")
+    first = table.view()["game"]["id"]
+    ok(send(table, "end", winner=ana))
+    ok(send(table, "rematch", breaker=bor))
+
+    assert not send(table, action, player=ana, game=first)["ok"]
+    assert not send(table, action, player=ana, game=None)["ok"]
+    assert scores(table) == [0, 0]
+    assert [p["fouls"] for p in score(table)["players"]] == [0, 0]
 
 
 def test_undo_takes_back_the_tap_it_names_not_a_newer_one(table):

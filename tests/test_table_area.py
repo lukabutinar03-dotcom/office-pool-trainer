@@ -200,6 +200,15 @@ def test_the_camera_key_changes_with_the_options_that_shape_the_picture():
     assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740", "--straighten", "--tilt", "2"]))
 
 
+def test_camera_calibration_distinguishes_sources_without_storing_the_address():
+    base = table_camera_key(parse_args(["--camera", "0"]))
+    for source in ("1", "test", "clip.mp4", "http://camera.example.org/live"):
+        key = table_camera_key(parse_args(["--camera", source]))
+        assert key != base
+        if len(source) > 4:
+            assert source not in key
+
+
 def test_the_empty_tables_picture_is_saved_next_to_the_table_and_loaded_with_it(tmp_path):
     path = tmp_path / "table.json"
     area = learn(TableLock(ShotSettings(), path, CAMERA), samples())

@@ -210,6 +210,7 @@ def create_app(
     the folder of sound files of your own; without it, the screen only has its own sounds.
     """
     shots = shots or ShotReplay(clock=clock)
+    shots.replay_sources(lambda t: table.item_at(t) is not None, archive.load_last if archive else None)
     if archive is not None:
         shots.add_clip_listener(archive.record)
     window = window if window is not None else ScreenWindow()
@@ -316,7 +317,7 @@ def create_app(
             answer = games.command(body)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
-        return {**answer, "view": games.view()}
+        return {**answer, "view": {"started": started, **games.view()}}
 
     @app.get("/sounds/{name}", include_in_schema=False)
     def sound_file(name: str) -> FileResponse:

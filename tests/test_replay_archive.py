@@ -69,8 +69,35 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         assert asyncio.run(first_chunk("table")) == mjpeg_part(as_jpeg(table_last))
         assert client.post("/api/shots/skip").json() == {"skipped": True}
         assert client.get("/api/status").json()["shots"]["replay"] is None
+        assert client.post("/api/shots/replay").json() == {"replaying": True}
+        assert client.get("/api/status").json()["shots"]["replay"]["shot"] == 101
     finally:
         archive.close()
+
+
+def test_replay_last_loads_its_saved_clip_after_buffer_expiry(tmp_path):
+    now = 0.0
+    table = Feed("table", lambda: None, delay=1, history=5, clock=lambda: now)
+    archive = ReplayArchive(tmp_path / "replays.sqlite3", (table,), clock=lambda: now)
+    shots = ShotReplay(clock=lambda: now, history=5)
+    client = TestClient(create_app(table, shots=shots, clock=lambda: now, archive=archive))
+    frame = np.full((16, 16, 3), 30, dtype=np.uint8)
+    try:
+        table.add_frame(frame)
+        now = 2.0
+        table.add_frame(frame)
+        shots.add(Shot(1, 1.5), now)
+    finally:
+        archive.close()
+    now = 10.0
+    table.add_frame(np.full_like(frame, 120))
+    assert table.item_at(0.0) is None
+    assert client.post("/api/shots/replay").json() == {"replaying": True}
+    assert shots.saved_frame("table", now) == as_jpeg(frame)
+    # A newer clip with no saved footage must not play another shot in its place.
+    shots._clip_listeners.clear()
+    shots.add(Shot(6.0, 7.0), now)
+    assert client.post("/api/shots/replay").json() == {"replaying": False}
 
 
 def test_post_roll_is_captured_while_an_earlier_replay_is_writing(tmp_path, monkeypatch):

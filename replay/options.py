@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from hashlib import sha256
+from pathlib import Path
 
 from feed import Feed
 from frames import LENS_CENTRE, LENS_FOCAL, Frame, Transform, make_transform, parse_crop
@@ -240,8 +242,15 @@ def shot_settings(args: argparse.Namespace) -> tuple[ShotSettings, ClipSettings]
 def table_camera_key(args: argparse.Namespace) -> str:
     """The options that shape the table picture, as text. The table locked in place (table_area.py) is learnt
     again when this changes."""
+    source = args.camera
+    if source.isdigit():
+        source = str(int(source))
+    elif source != TEST_PATTERN and "://" not in source:
+        source = str(Path(source).resolve())
+    fingerprint = sha256(source.encode()).hexdigest()
     return (
-        f"size={args.width}x{args.height} rotate={args.rotate} crop={args.crop} straighten={args.straighten} "
+        f"source={fingerprint} size={args.width}x{args.height} rotate={args.rotate} "
+        f"crop={args.crop} straighten={args.straighten} "
         f"lens={args.lens_focal:g}@{args.lens_centre[0]:g},{args.lens_centre[1]:g} tilt={args.tilt:g} "
         f"shot-width={args.shot_width}"
     )

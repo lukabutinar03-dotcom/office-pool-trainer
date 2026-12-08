@@ -52,7 +52,7 @@ async function send(action, args = {}, keep = false) {
   busy = true;
   note("Sending…");
   render();
-  const body = JSON.stringify({ id: newId(), action, version: view.version, ...args });
+  const body = JSON.stringify({ id: newId(), action, version: view.version, game: view.game?.id, ...args });
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -145,7 +145,15 @@ function typingName() {
 }
 
 function show(next) {
-  const changed = !view || next.version !== view.version || next.settings !== view.settings;
+  if (started !== null && next.started !== started) {
+    location.reload();
+    return;
+  }
+  // A long poll can deliver an older snapshot after a command's response.
+  if (view && (next.version < view.version || next.settings < view.settings)) return;
+  if (view && next.version === view.version && !view.game_over && next.game_over) return;
+  const changed = !view || next.version !== view.version || next.settings !== view.settings
+    || next.game_over !== view.game_over;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
