@@ -177,6 +177,40 @@ def test_someone_in_jeans_leaning_on_the_table_is_not_a_shot():
     assert detector.balls == 3
 
 
+@pytest.mark.parametrize(
+    ("x", "y", "dx", "dy"),
+    [(250, 40, 16, 0), (493, 45, 0, 15)],
+)
+def test_motion_confined_to_a_pocket_or_its_outer_jaw_is_not_a_shot(x, y, dx, dy):
+    detector = ShotDetector(table=locked())
+    positions = [0.0] * len(seconds(2))
+    positions += [i / FPS for i in seconds(1)]
+    positions += [1.0] * len(seconds(2))
+    for i, position in enumerate(positions):
+        frame = table([(350, 200, WHITE), (x + dx * position, y + dy * position, RED)])
+        assert detector.update(i / FPS, frame) is None
+        assert detector.balls == 2  # still available to the layout and trails
+        assert detector.moving_balls == 0
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "dx", "dy"),
+    [(260, 100, 0, -60), (493, 100, 0, 60)],
+)
+def test_ball_rolling_into_a_pocket_or_along_a_cushion_counts_as_a_shot(x, y, dx, dy):
+    detector = ShotDetector(table=locked())
+    positions = [0.0] * len(seconds(2))
+    positions += [i / FPS for i in seconds(1)]
+    positions += [1.0] * len(seconds(2))
+    found = []
+    for i, position in enumerate(positions):
+        frame = table([(x + dx * position, y + dy * position, RED)])
+        if shot := detector.update(i / FPS, frame):
+            found.append(shot)
+    assert len(found) == 1
+    assert found[0].end >= 2.8
+
+
 def test_the_detector_locks_the_table_once_it_has_learnt_it():
     detector, _ = run(still(LEARN_SECONDS + 0.5))
     area = detector.table.area
