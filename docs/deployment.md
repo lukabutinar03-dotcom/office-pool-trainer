@@ -5,8 +5,14 @@ Every merge to `main` updates the app on the table PC and restarts it. No one ha
 ```
 merge to main -> GitHub runs .github/workflows/deploy.yml
               -> the runner on the table PC runs scripts/deploy.ps1
-              -> app files are replaced and the app restarts; the screen reconnects
+              -> new app and dependencies are staged and checked
+              -> the app switches releases and the screen reconnects
 ```
+
+The current release keeps running while staging and startup import checks run. If switching files or
+starting the scheduled task fails, the deploy restores the previous app and Python environment. The
+runner needs space for both releases during deployment. A rollback failure keeps the staged files
+under the app directory for manual recovery.
 
 ## What is where on the PC
 | Path | What |
@@ -35,7 +41,7 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    This registers two tasks: `OfficePoolTrainer` runs the app (`replay\web.py`, no console window, listening
    on the office network for the phone remote, with its database in `data\`), and
    `OfficePoolTrainerScreen` opens Microsoft Edge in kiosk mode (full screen, no address bar) on the screen
-   page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers. Edge
+   page. Edge first shows *Starting the pool trainerâ€¦* and opens the screen as soon as the app answers. Edge
    is allowed to play sound without a click first, for the screen's sound effects (off until someone turns
    them on with the switch on the remote).
    Add `-Stroke <phone stream URL>` for the stroke camera and `-ExtraArgs '--rotate 180'` for any other
@@ -85,7 +91,7 @@ table PC's shortcut starts the app task if needed, then opens the display. Rerun
 `install-app-task.ps1` recreates the standard shortcut, which opens the display and relies on the app task
 that starts at sign-in.
 
-If the standard shortcut gets stuck on *Starting the pool trainer…*, start the app task in PowerShell,
+If the standard shortcut gets stuck on *Starting the pool trainerâ€¦*, start the app task in PowerShell,
 then reopen the shortcut:
 
 ```powershell
@@ -138,7 +144,7 @@ means commands on the table PC. So:
 ## If a deploy fails
 Open the failed *Deploy* run on GitHub for the log. The workflow runs the script with
 `-ExecutionPolicy Bypass`, so the PC's PowerShell execution policy does not need to change. The old app files stay in place if the dependency install fails.
-If the screen stays on *Starting the pool trainer…* or *Reconnecting…*, check `logs\web.log` and follow
+If the screen stays on *Starting the pool trainerâ€¦* or *Reconnectingâ€¦*, check `logs\web.log` and follow
 [Opening the screen](#opening-the-screen).
 To deploy by hand from a clone of the repo, run `scripts\deploy.ps1`. To stop auto-deploys, disable the *Deploy*
 workflow in the Actions tab or stop the runner service.
