@@ -380,7 +380,10 @@ function remoteBox() {
 }
 
 function freeStrip(t, status) {
-  const sub = el("p", { className: "sub", textContent: remoteNote(status) || "Scan the QR code to open the phone remote" });
+  const localOnly = remoteNote(status);
+  const join = localOnly || "Scan the QR code or open ";
+  const address = localOnly ? null : el("b", { className: "remote-address", textContent: status.remote_url });
+  const sub = el("p", { className: "sub" }, join, address);
   const text = el("div", {}, el("p", { className: "big", textContent: "Table's free" }), sub);
   const last = t.last;
   if (last) {
@@ -393,7 +396,7 @@ function freeStrip(t, status) {
       el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
     );
   }
-  return el("div", { className: "free" }, remoteNote(status) ? null : qr(), text);
+  return el("div", { className: "free" }, localOnly ? null : qr(), text);
 }
 
 function setupStrip(t) {

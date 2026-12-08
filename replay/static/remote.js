@@ -525,4 +525,10 @@ function render() {
   }
 }
 
+// Leave room for the sticky footer when the browser scrolls a focused control into view.
+const actionBar = $("#action-bar");
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--action-bar-height", `${actionBar.offsetHeight}px`);
+}).observe(actionBar, { box: "border-box" });
+
 follow();

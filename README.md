@@ -88,8 +88,8 @@ stage 1 view instead: the whole table 10 seconds late (`--delay`), with a small 
 you can line up the next shot.
 
 ### The phone remote
-Under the table picture, the screen shows a QR code. Scan it with a phone on the office Wi-Fi to open the
-remote (`http://<table PC>:8000/`): *Start game*, choose 8-ball, 9-ball or snooker, tap two players (or *Add
+On a phone connected to the office Wi-Fi, scan the QR code or enter the address under the table picture.
+In the remote, tap *Start game*, choose 8-ball, 9-ball or snooker, tap two players (or *Add
 player* and type a name), choose who breaks, and tap *Start game* at the bottom. During play, the table
 screen shows the scores, today's tally and the game clock. The remote also has *Replay last shot*,
 *Skip replay* and *End game*,
