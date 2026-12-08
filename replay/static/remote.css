@@ -6,7 +6,10 @@
   --go: #23523f;
 }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-bottom: calc(var(--action-bar-height, 0px) + 6px);
+}
 
 body {
   margin: 0;

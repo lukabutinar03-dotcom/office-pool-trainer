@@ -256,10 +256,10 @@ body.pointer button:not(:disabled) { cursor: pointer; }
   font-size: 1rem;
 }
 
+#saved-replays[open] { display: flex; flex-direction: column; }
 #saved-replays::backdrop { background: rgb(0 0 0 / 0.65); }
 #saved-replays form {
-  position: sticky;
-  top: -1.25rem;
+  flex: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -269,7 +269,14 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 }
 #saved-replays h2 { margin: 0; font-size: 1.25rem; }
 #saved-replays p:empty, #saved-replays ul:empty { display: none; }
-#saved-replays ul { list-style: none; margin: 0.8rem 0 0; padding: 0; }
+#saved-replays ul {
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0.8rem -6px 0;
+  padding: 6px;
+  scroll-padding-block: 6px;
+}
 #saved-replays li + li { margin-top: 0.4rem; }
 #saved-replays li button { width: 100%; text-align: left; }
 #saved-replays button { min-height: 44px; border-color: var(--line); }
@@ -307,6 +314,7 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #strip .free .qr { height: 14.5vh; }
 #strip .big { font-size: 5.2vh; font-weight: 700; line-height: 1.05; }
 #strip .sub { margin-top: 0.6vh; font-size: 2.3vh; color: var(--muted); }
+#strip .remote-address { overflow-wrap: anywhere; }
 #strip .sub b { color: var(--text-strong); font-weight: 600; }
 
 /* Setting up and playing: players left and right, the game in the middle, the QR code at the end. */
