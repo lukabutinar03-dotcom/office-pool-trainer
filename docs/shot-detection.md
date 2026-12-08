@@ -95,7 +95,9 @@ it was replaced by this one.
 4. **Moving:** every ball is paired with the nearest ball in the previous frame and in the frame
    `--shot-gap` earlier (0.3 s), when each is the other's nearest. A ball has moved if its centre moved at
    least `--shot-move` ball widths (0.15) and at most 2 ball widths in one frame (a bigger jump is two
-   different balls). The comparison over 0.3 s catches a ball that creeps slowly.
+   different balls). The comparison over 0.3 s catches a ball that creeps slowly. Changes confined to
+   calibrated pocket circles and the adjacent cushion outside the playing surface do not count as
+   movement. A ball rolling into a pocket from the cloth still counts.
    A still ball can be found a few pixels off from frame to frame, for example when a shadow beside it near a
    cushion counts as cloth in one frame and not in the next; at the table that made shots out of nothing
    (#38). Such a ball jumps back and forth between the same few spots, while a rolling ball leaves its spots
