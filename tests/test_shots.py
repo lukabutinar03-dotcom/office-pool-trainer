@@ -269,6 +269,29 @@ def test_a_hand_covering_a_ball_and_lifting_off_is_not_a_shot():
     assert found == [] and not detector.moving
 
 
+def test_placing_the_cue_ball_by_hand_is_not_a_shot():
+    detector = ShotDetector(table=locked())
+    objects = STILL_BALLS[:2]
+    resting = table([*objects, (300, 235, WHITE)])
+    frames = [table(objects)] * FPS * 2
+    for i in seconds(1):
+        x = 180 + 4 * (i + 1)
+        frame = table([*objects, (x, 235, WHITE)])
+        cv2.ellipse(frame, (x, 315), (17, 66), 0, 0, 360, SKIN, -1)
+        frames.append(frame)
+    frames += [resting] * FPS * 2
+    for i, frame in enumerate(frames):
+        assert detector.update(i / FPS, frame) is None
+        assert not detector.moving
+        assert detector.balls == (2 if i < 2 * FPS else 3)
+
+    # Once the hand is clear the placed ball can start a real shot, even without hitting another ball.
+    frames = [table([*objects, (300 + 4 * (i + 1), 235, WHITE)], arm=120) for i in seconds(1)]
+    frames += [frames[-1]] * FPS * 2
+    shots = [shot for i, frame in enumerate(frames) if (shot := detector.update(5 + i / FPS, frame))]
+    assert len(shots) == 1
+
+
 def test_a_shot_while_someone_moves_beside_the_table_ends_when_the_balls_stop():
     walking = [table(STILL_BALLS, person=4 * i) for i in seconds(1)]
     roll = rolling(3, person=120)

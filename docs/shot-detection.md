@@ -152,8 +152,9 @@ kept as long as the pictures (`--history`).
   same place it has not moved. Touching balls may still be missed if shadows, motion blur or similar
   colours hide their boundaries. A ball that rolls under an arm is lost for those frames, and the shot may
   end early if it stays hidden for longer than `--shot-still`.
-- **Racking and placing balls by hand** move balls too. Racking takes longer than `--shot-longest` and is
-  ignored; putting the cue ball back on the spot is a short "shot" and gets a short replay.
+- **Racking and placing balls by hand** move balls too. Racking usually takes longer than `--shot-longest`.
+  With the table calibrated, movement next to a large foreground shape reaching in across a cushion
+  is ignored for shot detection. A placement can still look like a shot if the arm is outside that area.
 - **Shadows.** Someone leaning over the table casts a shadow that differs from the empty table. It is much
   bigger than a ball, so it is no ball, but a ball inside it joins it and is lost for those frames.
 - **The lamp off.** A picture less than half or more than twice as light as the empty table (the lamp over

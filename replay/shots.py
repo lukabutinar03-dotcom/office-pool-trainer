@@ -20,7 +20,8 @@ shadow are not balls, so they never start or extend a shot. On every frame:
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
    it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
    seconds before that: a still ball found a few pixels off, back and forth, keeps coming back to them.
-   Comparing with a moment ago as well as the last frame also sees a ball that is only creeping.
+   Comparing with a moment ago as well as the last frame also sees a ball that is only creeping. A ball
+   beside a large foreground patch reaching in over a cushion is visible but is not evidence of a shot.
 
 A shot starts with the first frame in which a ball moved and ends once no ball has moved for `still`
 seconds. Ball movement that is too short (a nudge) or too long (racking) is not a shot. All thresholds are
@@ -121,6 +122,7 @@ class Balls:
     picture_width: int = 0
     streaks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
     directions: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
+    near_occlusion: frozenset[int] = frozenset()  # ball indices near a large obstruction from a cushion
     in_pocket_zone: frozenset[int] = frozenset()  # indices near a pocket, for shot motion
 
     def __len__(self) -> int:
@@ -301,10 +303,24 @@ def find_balls(
         return not table.pocket_area[y + ys, x + xs].all()
 
     # Each blob's pixels (a mask over its box) and box, then the balls among them.
-    blobs = []
+    blobs, occlusions = [], []
     for i in range(1, count):
         bx, by, bw, bh, area = stats[i]
         x, y = (round(value) for value in centroids[i])
+        region = np.s_[by : by + bh, bx : bx + bw]
+        large = table.search is not None and area >= np.pi * largest**2
+        if near_edge[y, x] and not large:
+            continue
+        mask = (labels[region] == i).astype(np.uint8)
+        # A reaching arm covers much more area than a ball and crosses the playing surface's
+        # boundary. Its outline lets us check only the nearby balls, even when their blobs are separate.
+        if large:
+            edge = near_edge[region][mask > 0]
+            if edge.any() and not edge.all():
+                outline = cv2.findContours(
+                    mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(int(bx), int(by))
+                )[0]
+                occlusions.extend(outline)
         if near_edge[y, x]:
             continue
         if table.pocket_margin is not None and table.pocket_margin[y, x]:
@@ -316,7 +332,6 @@ def find_balls(
             change = np.median(current - table.empty_lab[rows, columns], axis=(0, 1))
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
-        mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
         width = np.sqrt(4 * area / np.pi)
         ok = ball_like(bw, bh, area)
         if ok and not pocket_size_ok(bx, by, mask, width):
@@ -374,6 +389,11 @@ def find_balls(
         widths.append(float(np.sqrt(4 * len(xs) / np.pi)))
         white.append(whiteness(hsv[by + ys, bx + xs]))
     usual = float(np.median(widths)) if widths else 0.0
+    near_occlusion = frozenset(
+        i
+        for i, centre in enumerate(centres)
+        if any(cv2.pointPolygonTest(outline, centre, True) >= -usual * 1.5 for outline in occlusions)
+    )
     streaks, directions = [], []
     for bx, by, mask in others if usual or ball_width else ():
         ys, xs = np.nonzero(mask)
@@ -393,14 +413,16 @@ def find_balls(
         hsv.shape[1],
         np.array(streaks).reshape(-1, 2),
         np.array(directions).reshape(-1, 2),
-        in_pocket_zone,
+        near_occlusion=near_occlusion,
+        in_pocket_zone=in_pocket_zone,
     )
 
 
 def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     """Indexes of the balls in `now` that moved since `before`: matched with their nearest ball (each the
     other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it.
-    Movement confined to a pocket zone is ignored because glare can shift a detection there."""
+    Either sighting next to a reaching hand could be part of a placement. Movement confined to a pocket
+    zone is ignored because glare can shift a detection there."""
     if not len(now) or not len(before):
         return set()
     width = now.width
@@ -413,6 +435,8 @@ def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
         if (
             nearest_now[j] == i
             and move * width <= d <= MAX_JUMP * width
+            and i not in now.near_occlusion
+            and j not in before.near_occlusion
             and (i not in now.in_pocket_zone or j not in before.in_pocket_zone)
         ):
             moved.add(i)
