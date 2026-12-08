@@ -19,15 +19,15 @@ frame than `MAX_JUMP` allows a ball not yet rolling: a streak whose line runs wi
 where a ball lost in the last `HIT` seconds was last found goes on with its track, as far as the fastest ball
 rolls.
 
+The live app labels a cue ball when the same track is clearly the whitest ball for consecutive frames.
+Strong whiteness can confirm that track or correct a tentative label. Position and velocity have more
+weight than whiteness on the labeled track. A cue ball out of sight keeps its track briefly and has
+no live label until a plausible match returns. Replays snapshot the cue identity at playback start.
+
 While a shot is replayed, every picture gets the tracks from the clip's start up to its own moment drawn
-over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail, so the balls that
-stayed put and the jitter of finding them get none. The cue ball's trail is white, the others' orange like
-the replay's label. Of the balls that rolled and are about as white as the whitest ball on the table (still
-ones included), the cue ball is the one that rolled first, since it is hit before the balls it hits: a pale
-ball can look as white under a bright lamp, and when the cue ball was not found while it rolled, a stripe does
-not get its white trail. A ball lost for a moment (under an arm, or two balls touching) leaves two tracks; a
-track that is about as white as the cue ball's and never on the table at the same time as it is the cue ball
-too. Which ball is the cue ball is decided once per replay, on the whole clip, so its trail keeps its colour.
+over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail. The cue ball's
+trail is white, the others' orange. Callers without live cue tracking use the clip-based colour and
+first-motion heuristic in `mark_cue_ball`.
 """
 
 from __future__ import annotations
@@ -51,6 +51,12 @@ HIT = 0.1  # seconds a ball may have been lost for its track to go on with a str
 MOVED = 1.0  # ball widths a ball must roll to get a trail
 WHITE_LEAST = 0.4  # the cue ball is at least this white (see shots.whiteness)
 WHITE_MARGIN = 0.1  # how much less white than the whitest ball the cue ball, or a piece of its track, may be
+CUE_SEED_WHITE = 0.50  # whiteness includes brightness as well as saturation
+CUE_CONFIRMED_WHITE = 0.85  # stronger evidence can settle or correct a tentative cue assignment
+CUE_SEED_MARGIN = 0.15  # how much whiter it must be than the next candidate
+CUE_SEED_FRAMES = 3
+CUE_COLOUR_COST = 2.0  # after identification, prefer motion to changes in whiteness
+CUE_AMBIGUITY = 0.35  # ball widths between two competing matches after an occlusion
 
 CUE_COLOUR = (255, 255, 255)  # BGR: white
 OTHER_COLOUR = (0, 170, 255)  # BGR: the screen's replay orange, rgb(255 170 0)
@@ -70,6 +76,8 @@ class Track:
     white: float = 0.0  # sum of `whites`
     seen: int = 0  # how many of `whites` are not None
     number: int = 0  # never used again for another track of the same `Trails`
+    cue_since: float | None = None  # when this track earned the cue label
+    known_other: bool = False  # seen alongside the confirmed cue ball
 
     @property
     def whiteness(self) -> float:
@@ -120,7 +128,7 @@ class Trails:
     """The tracks of the balls on the table, for drawing their trails on the replay. Thread-safe: frames are
     added on the table feed's reader thread and drawn on the web server's."""
 
-    def __init__(self, keep: float | None = 30.0):
+    def __init__(self, keep: float | None = 30.0, *, track_cue: bool = False):
         self.keep = keep  # seconds of positions kept, None for all
         self._lock = threading.Lock()
         self._tracks: list[Track] = []
@@ -129,27 +137,43 @@ class Trails:
         # whole, without the lock `add` needs.
         self._cue: tuple[tuple[float, float], set[int]] | None = None
         self.ball_width = 0.0  # in picture widths, from the last frame with balls
+        self.track_cue = track_cue
+        self._cue_track: Track | None = None
+        self._cue_confirmed = False
+        self._cue_seed: tuple[int, int] | None = None
+        self._previous_frame: float | None = None
 
-    def add(self, t: float, balls: Balls) -> None:
-        """The balls and streaks found in the frame at time `t`."""
+    def add(self, t: float, balls: Balls) -> int | None:
+        """Track the balls and streaks and return the index of the cue ball if it is visible."""
         with self._lock:
+            previous = self._previous_frame
+            self._previous_frame = t
+            if self._cue_track is not None and (
+                not self._cue_track.times or t - self._cue_track.times[-1] > LOST
+            ):
+                self._cue_track = None
+                self._cue_confirmed = False
+                self._cue_seed = None
             if self.keep is not None:
                 for track in self._tracks:
                     track.trim(t - self.keep)
                 self._tracks = [tr for tr in self._tracks if tr.times]
             if not balls.picture_width:
-                return
+                self._cue_seed = None
+                return None
             if balls.width:
                 self.ball_width = balls.width / balls.picture_width
             width = self.ball_width
             n = len(balls)  # the balls, then the streaks
             points = np.concatenate((balls.centres, balls.streaks)) / balls.picture_width
             if not len(points) or not width:
-                return
+                self._cue_seed = None
+                return None
             whites: list[float | None] = [float(w) for w in balls.whiteness] + [None] * len(balls.streaks)
             colours = np.concatenate((balls.whiteness, np.zeros(len(balls.streaks))))
             extra = np.where(np.arange(len(points)) < n, 0.0, STREAK)
             pairs = []
+            unresolved_cue: set[int] = set()
             for i, track in enumerate(self._tracks):
                 hidden = t - track.times[-1]
                 if hidden > LOST:
@@ -163,18 +187,34 @@ class Trails:
                     speed = FASTEST * width
                 reach = width * MAX_JUMP + speed * hidden
                 distances = np.linalg.norm(points - expected, axis=1)
-                colour = COLOUR * np.abs(colours - track.whiteness) if track.seen else np.zeros(len(points))
+                is_cue = track is self._cue_track
+                weight = CUE_COLOUR_COST if is_cue else COLOUR
+                colour = weight * np.abs(colours - track.whiteness) if track.seen else np.zeros(len(points))
                 colour[n:] = 0.0  # a streak's colour is partly the cloth's
                 costs = distances / width + colour + extra
+                if is_cue and track.times[-1] != previous:
+                    # The predicted position still moves while hidden, but a long gap must not
+                    # let the cue jump to an unrelated ball on the other side of the table.
+                    reach = min(reach, width * (MAX_JUMP + 1))
+                    candidates = np.flatnonzero(distances[:n] <= reach)
+                    if len(candidates) > 1:
+                        nearly_tied = candidates[costs[candidates] - costs[candidates].min() < CUE_AMBIGUITY]
+                        if len(nearly_tied) > 1:
+                            unresolved_cue.update(nearly_tied)
+                            distances[:n] = np.inf
                 pairs += [(costs[j], i, j) for j in np.flatnonzero(distances <= reach)]
             pairs.sort()
             taken_tracks, taken_balls = set(), set()
+            observed = {}
             for _, i, j in pairs:  # the nearest, of the same colour, balls before streaks
                 if i in taken_tracks or j in taken_balls:
                     continue
                 taken_tracks.add(i)
                 taken_balls.add(j)
-                self._tracks[i].add(t, tuple(points[j]), whites[j])
+                track = self._tracks[i]
+                track.add(t, tuple(points[j]), whites[j])
+                if self.track_cue and j < n:
+                    observed[j] = track
             # A ball hit hard from where it lay: its first streak, on its way, further than MAX_JUMP.
             pairs = []
             for j in range(n, len(points)):
@@ -198,17 +238,102 @@ class Trails:
                 taken_balls.add(j)
                 self._tracks[i].add(t, tuple(points[j]), None)
             for j in range(len(points)):
-                if j not in taken_balls:
+                # An existing object track can still claim an ambiguous detection. Starting
+                # another track for it here would let it outbid the cue on the next clear frame.
+                if j not in taken_balls and j not in unresolved_cue:
                     track = Track(number=next(self._numbers))
                     track.add(t, tuple(points[j]), whites[j])
                     self._tracks.append(track)
+                    if self.track_cue and j < n:
+                        observed[j] = track
+            return self._identify_cue(t, observed, colours) if self.track_cue else None
 
-    def paths(self, start: float, end: float, whole: float | None = None) -> list[Path]:
+    def _identify_cue(self, t: float, observed: dict[int, Track], whites: np.ndarray) -> int | None:
+        current = next((i for i, track in observed.items() if track is self._cue_track), None)
+        if self._cue_track is not None and current is None:
+            self._cue_seed = None
+            return None
+
+        if not self._cue_confirmed:
+            candidate = self._cue_candidate(observed, whites)
+            if candidate is not None:
+                track = observed[candidate]
+                if track is not self._cue_track:
+                    if self._cue_track is not None:
+                        self._cue_track.cue_since = None
+                    track.cue_since = t
+                    self._cue_track = track
+                self._cue_confirmed = all(
+                    white is not None and white >= CUE_CONFIRMED_WHITE
+                    for white in track.whites[-CUE_SEED_FRAMES:]
+                )
+                current = candidate
+
+        if self._cue_confirmed:
+            for i, other in observed.items():
+                if i != current:
+                    other.known_other = True
+        return None if current is None else int(current)
+
+    def _cue_candidate(self, observed: dict[int, Track], whites: np.ndarray) -> int | None:
+        # A tentative label can be corrected while that ball is visible. A confirmed cue
+        # keeps its identity through tint changes even when a stripe becomes brighter.
+        threshold = CUE_SEED_WHITE if self._cue_track is None else CUE_CONFIRMED_WHITE
+        candidates = sorted((whites[i], i) for i, track in observed.items() if not track.known_other)
+        prior = self._cue_seed
+        self._cue_seed = None
+        if not candidates or candidates[-1][0] < threshold:
+            return None
+        white, i = candidates[-1]
+        if len(candidates) > 1 and white - candidates[-2][0] < CUE_SEED_MARGIN:
+            return None
+        number = observed[i].number
+        consecutive = prior[1] + 1 if prior is not None and prior[0] == number else 1
+        if consecutive < CUE_SEED_FRAMES:
+            self._cue_seed = (number, consecutive)
+            return None
+        return i
+
+    def snapshot(self, start: float, end: float) -> Trails:
+        """Copy the tracks that overlap a clip for drawing after the live tracks have moved on."""
+        snapshot = Trails(track_cue=self.track_cue)
+        with self._lock:
+            snapshot.ball_width = self.ball_width
+            snapshot._tracks = [
+                replace(
+                    track, times=track.times.copy(), points=track.points.copy(), whites=track.whites.copy()
+                )
+                for track in self._tracks
+                if track.times and track.times[0] <= end and track.times[-1] >= start
+            ]
+        return snapshot
+
+    def cue_tracks(self, end: float) -> frozenset[int]:
+        """Snapshot the cue decisions made by the end of a clip."""
+        with self._lock:
+            return frozenset(t.number for t in self._tracks if t.cue_since is not None and t.cue_since <= end)
+
+    def paths(
+        self,
+        start: float,
+        end: float,
+        whole: float | None = None,
+        *,
+        cue_tracks: frozenset[int] | None = None,
+    ) -> list[Path]:
         """The trails from `start` to `end`: the balls that rolled at least `MOVED` ball widths, cue ball
-        last (so it is drawn on top). `whole` is the end of the clip being replayed: which ball is the cue
-        ball is then decided on the whole clip, so every picture of a replay has it the same (#44). Decided
-        on `start` to `end` only, it can change as the replay goes on, when another ball starts rolling or a
-        piece of the cue ball's track comes into the picture."""
+        last (so it is drawn on top). With live cue tracking, the tracks carry their cue identity.
+        For the clip-based heuristic, `whole` fixes the cue decision across the replay (#44)."""
+        if self.track_cue:
+            cue = (
+                self.cue_tracks(float("inf") if whole is None else whole)
+                if cue_tracks is None
+                else cue_tracks
+            )
+            paths, _ = self._paths(start, end)
+            return [p for p in paths if p.track not in cue] + [
+                replace(p, cue=True) for p in paths if p.track in cue
+            ]
         paths, on_table = self._paths(start, end)
         if whole is None or whole <= end:
             return mark_cue_ball(paths, on_table)
@@ -222,8 +347,7 @@ class Trails:
         return others + [replace(p, cue=True) for p in paths if p.track in cue]
 
     def _paths(self, start: float, end: float) -> tuple[list[Path], float]:
-        """The trails from `start` to `end`, none of them marked as the cue ball's, and how white the whitest
-        ball on the table was (still ones included)."""
+        """The trails from `start` to `end` and how white the whitest ball on the table was."""
         with self._lock:
             width = self.ball_width
             parts = []

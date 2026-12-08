@@ -27,12 +27,28 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$AppDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppDir)
+$repoPrefix = $repo.TrimEnd('\') + '\'
+$appPrefix = $AppDir.TrimEnd('\') + '\'
+if ($appPrefix.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+    $repoPrefix.StartsWith($appPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The deploy destination and source checkout must be separate directories.'
+}
 $app = Join-Path $AppDir 'app'
 $venv = Join-Path $AppDir '.venv'
 $python = Join-Path $venv 'Scripts\python.exe'
 
 function Assert-LastExit([string]$what, [int]$maxOk = 0) {
     if ($LASTEXITCODE -gt $maxOk) { throw "$what failed (exit code $LASTEXITCODE)" }
+}
+
+# Keep the existing app directory in place. Windows can refuse to rename an open directory
+# even when the files being deployed can be replaced. The data folders stay outside the mirror.
+function Copy-AppFiles([string]$source, [string]$destination, [string]$step) {
+    robocopy $source $destination /MIR /R:2 /W:1 /XJ /IS /IT /NFL /NDL /NJH /NJS /NP `
+        /XD .git .github .venv __pycache__ .pytest_cache .ruff_cache .claude tests docs .githooks data `
+        /XF .git .sensitive-patterns AGENTS.md
+    Assert-LastExit $step 7
 }
 
 # A warning on the deploy's page in GitHub Actions too, not only in its log. The logs of this public repo are
@@ -50,43 +66,115 @@ function Get-SetupVersion([string]$path) {
     return 0
 }
 
+function Wait-AppTask([string]$state) {
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        if ((Get-ScheduledTask -TaskName $TaskName).State -eq $state) { return }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw "App task did not reach state '$state'."
+}
+
 Write-Host "Deploying $repo to $AppDir"
 New-Item -ItemType Directory -Force -Path $AppDir, (Join-Path $AppDir 'config') | Out-Null
+$version = git -C $repo rev-parse --short HEAD
+Assert-LastExit 'read revision'
+$versionFile = Join-Path $AppDir 'deployed-version.txt'
 
-# 1. Stop the app first: Windows will not let pip replace DLLs (OpenCV) that a running process has loaded.
-$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-if ($task) {
-    Stop-ScheduledTask -TaskName $TaskName
-    Start-Sleep -Seconds 2
-}
+# Stage code and dependencies in a sibling directory, so the active Python DLLs stay untouched.
+$stage = Join-Path $AppDir (".deploy-" + [guid]::NewGuid().ToString('N'))
+$stagedApp = Join-Path $stage 'app'
+$stagedVenv = Join-Path $stage '.venv'
+$stagedPython = Join-Path $stagedVenv 'Scripts\python.exe'
+$previousApp = Join-Path $stage 'previous-app'
+$previousVenv = Join-Path $stage 'previous-venv'
+$stagedVersion = Join-Path $stage 'version.txt'
+$appCopyStarted = $false
+$installedVenv = $false
+$attemptedStart = $false
+$keepStage = $false
 
-# 2. Python environment (created once, then reused) and dependencies from the new checkout.
-if (-not (Test-Path $python)) {
-    Write-Host 'Creating virtual environment'
-    & py -3 -m venv $venv
+try {
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    Copy-AppFiles $repo $stagedApp 'stage app files'
+
+    # Use the installed Python when possible to keep the runtime version stable across releases.
+    if (Test-Path -LiteralPath $python) {
+        & $python -m venv $stagedVenv
+    } else {
+        & py -3 -m venv $stagedVenv
+    }
     Assert-LastExit 'venv creation'
+    & $stagedPython -m pip install --disable-pip-version-check -q -r (Join-Path $stagedApp 'requirements.txt')
+    Assert-LastExit 'pip install'
+    & $stagedPython (Join-Path $stagedApp 'replay\web.py') --help | Out-Null
+    Assert-LastExit 'web app startup check'
+    & $stagedPython (Join-Path $stagedApp 'replay\replay.py') --help | Out-Null
+    Assert-LastExit 'window app startup check'
+    Set-Content -LiteralPath $stagedVersion -Value $version
+
+    New-Item -ItemType Directory -Path $previousApp | Out-Null
+    if (Test-Path -LiteralPath $app) { Copy-AppFiles $app $previousApp 'back up app files' }
+
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $restartPrevious = $task -and $task.State -in ('Running', 'Queued')
+    try {
+        if ($restartPrevious) {
+            Stop-ScheduledTask -TaskName $TaskName
+            Wait-AppTask 'Ready'
+        }
+        if (Test-Path -LiteralPath $venv) { Move-Item -LiteralPath $venv -Destination $previousVenv }
+        Move-Item -LiteralPath $stagedVenv -Destination $venv
+        $installedVenv = $true
+
+        $appCopyStarted = $true
+        Copy-AppFiles $stagedApp $app 'install app files'
+
+        if ($task -and $task.State -ne 'Disabled') {
+            $attemptedStart = $true
+            Start-ScheduledTask -TaskName $TaskName
+            Wait-AppTask 'Running'
+            Start-Sleep -Seconds 5
+            if ((Get-ScheduledTask -TaskName $TaskName).State -ne 'Running') {
+                throw 'App task exited during startup.'
+            }
+            Write-Host "Restarted task '$TaskName'"
+        } elseif (-not $task) {
+            Write-DeployWarning 'App task not found' "Scheduled task '$TaskName' not found. Run scripts\install-app-task.ps1 once."
+        }
+        if (Test-Path -LiteralPath $versionFile) {
+            [IO.File]::Replace($stagedVersion, $versionFile, (Join-Path $stage 'previous-version.txt'))
+        } else {
+            Move-Item -LiteralPath $stagedVersion -Destination $versionFile
+        }
+    } catch {
+        $deploymentError = $_
+        try {
+            if ($attemptedStart -and (Get-ScheduledTask -TaskName $TaskName).State -in ('Running', 'Queued')) {
+                Stop-ScheduledTask -TaskName $TaskName
+                Wait-AppTask 'Ready'
+            }
+            if ($installedVenv) { Move-Item -LiteralPath $venv -Destination $stagedVenv }
+            if ($appCopyStarted) { Copy-AppFiles $previousApp $app 'restore app files' }
+            if (Test-Path -LiteralPath $previousVenv) { Move-Item -LiteralPath $previousVenv -Destination $venv }
+            if ($restartPrevious -and (Get-ScheduledTask -TaskName $TaskName).State -ne 'Running') {
+                Start-ScheduledTask -TaskName $TaskName
+                Wait-AppTask 'Running'
+            }
+        } catch {
+            $keepStage = $true
+            Write-DeployWarning 'Rollback failed' 'The staged files were kept for manual recovery on the table PC.'
+            throw
+        }
+        throw $deploymentError
+    }
+} finally {
+    if (-not $keepStage -and (Test-Path -LiteralPath $stage)) {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction Continue
+    }
 }
-& $python -m pip install --disable-pip-version-check -q -r (Join-Path $repo 'requirements.txt')
-Assert-LastExit 'pip install'
-& $python -c 'import cv2, fastapi, uvicorn, segno'
-Assert-LastExit 'import check (cv2, fastapi, uvicorn, segno)'
 
-# 3. Swap the files and start the app again.
-# robocopy: exit codes 0-7 mean success, 8 and above mean failure.
-robocopy $repo $app /MIR /NFL /NDL /NJH /NJS /NP /XD .git .github .venv __pycache__ .pytest_cache .ruff_cache tests docs .githooks data /XF .sensitive-patterns
-Assert-LastExit 'copy' 7
-
-$version = (git -C $repo rev-parse --short HEAD)
-Set-Content -Path (Join-Path $AppDir 'deployed-version.txt') -Value $version
-
-if ($task) {
-    Start-ScheduledTask -TaskName $TaskName
-    Write-Host "Restarted task '$TaskName'"
-} else {
-    Write-DeployWarning 'App task not found' "Scheduled task '$TaskName' not found, so the app was not restarted. Run scripts\install-app-task.ps1 once."
-}
-
-# 4. A deploy restarts the task but never sets it up again. When install-app-task.ps1 sets up more than it did
+# A deploy restarts the task but never sets it up again. When install-app-task.ps1 sets up more than it did
 # when it last ran here (for example phones reaching the remote), say so until someone runs it again.
 $wanted = Get-SetupVersion (Join-Path $repo 'scripts\app-task-version.txt')
 $done = Get-SetupVersion (Join-Path $AppDir 'config\app-task-version.txt')

@@ -121,9 +121,16 @@ def curved_calibration(empty, settings, area, variant, points) -> TableArea:
     """Project the same physical detector masks and calibrate the background in this image space."""
     outline_mask = np.zeros_like(area.mask)
     cv2.drawContours(outline_mask, [area.outline], -1, 255, -1)
-    outline, search, centres, pocket_margin = (
+    outline, search, centres, pocket_area, pocket_margin, pocket_zone = (
         cv2.remap(mask, points, None, cv2.INTER_NEAREST)
-        for mask in (outline_mask, area.search, area.centres, area.pocket_margin.astype(np.uint8))
+        for mask in (
+            outline_mask,
+            area.search,
+            area.centres,
+            area.pocket_area.astype(np.uint8),
+            area.pocket_margin.astype(np.uint8),
+            area.pocket_zone.astype(np.uint8),
+        )
     )
     contour = largest_patch(outline)
     if contour is None or not search[::2, ::2].any():
@@ -131,7 +138,9 @@ def curved_calibration(empty, settings, area, variant, points) -> TableArea:
     small = [shrink(variant.transform(frame), settings.width) for frame in empty]
     reference = np.median(np.stack(small), axis=0).astype(np.uint8)
     table = TableArea(contour, (reference.shape[1], reference.shape[0]), surface=True)
-    table.set_reference(reference, search, centres, pocket_margin > 0)
+    table.mask[pocket_area > 0] = 0
+    table.from_edge = cv2.distanceTransform(table.mask, cv2.DIST_L2, 3)
+    table.set_reference(reference, search, centres, pocket_area > 0, pocket_margin > 0, pocket_zone > 0)
     if table.empty_lightness < MIN_EMPTY_LIGHTNESS:
         raise ValueError("the empty-table images are too dark in a curved variant")
     return table

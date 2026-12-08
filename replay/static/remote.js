@@ -50,9 +50,9 @@ async function request(url, options, ms, controller = new AbortController()) {
 async function send(action, args = {}, keep = false) {
   if (busy || !view) return;
   busy = true;
-  note("");
+  note("Sending…");
   render();
-  const body = JSON.stringify({ id: newId(), action, version: view.version, ...args });
+  const body = JSON.stringify({ id: newId(), action, version: view.version, game: view.game?.id, ...args });
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -65,6 +65,7 @@ async function send(action, args = {}, keep = false) {
         const answer = response.data;
         if (answer.conflict) note("Someone else changed it just now. Here's how it looks.");
         else if (answer.error) note(answer.error);
+        else if (answer.ok) note(CONFIRMATIONS[action] || "", "success");
         if ((answer.ok || answer.conflict) && !keep) local = null;
         show(answer.view);
         return;
@@ -144,7 +145,15 @@ function typingName() {
 }
 
 function show(next) {
-  const changed = !view || next.version !== view.version || next.settings !== view.settings;
+  if (started !== null && next.started !== started) {
+    location.reload();
+    return;
+  }
+  // A long poll can deliver an older snapshot after a command's response.
+  if (view && (next.version < view.version || next.settings < view.settings)) return;
+  if (view && next.version === view.version && !view.game_over && next.game_over) return;
+  const changed = !view || next.version !== view.version || next.settings !== view.settings
+    || next.game_over !== view.game_over;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
@@ -163,8 +172,22 @@ document.addEventListener("focusout", () => {
   }, 0);
 });
 
-function note(text) {
-  $("#note").textContent = text;
+const CONFIRMATIONS = {
+  start: "Game started.",
+  rematch: "Rematch started.",
+  end: "Game ended.",
+  pot: "Score recorded.",
+  foul: "Foul recorded.",
+  foul_detail: "Foul updated.",
+  swap: "Turn changed.",
+  undo: "Last action undone.",
+  add_player: "Player added.",
+};
+
+function note(text, tone = "pending") {
+  const status = $("#note");
+  status.textContent = text;
+  status.dataset.tone = tone;
 }
 
 // --- drawing
@@ -172,6 +195,7 @@ function note(text) {
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
+    if (value === null) continue;
     if (key === "on") node.addEventListener("click", value);
     else if (key in node) node[key] = value;
     else node.setAttribute(key, value);
@@ -180,8 +204,15 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function button(label, action, { cls = "", hint = null, disabled = false } = {}) {
-  const b = el("button", { type: "button", className: cls, disabled: disabled || busy, on: action });
+function button(label, action, { cls = "", hint = null, disabled = false, key = label } = {}) {
+  const b = el("button", {
+    type: "button",
+    className: cls,
+    disabled,
+    "aria-disabled": busy ? "true" : null,
+    "data-focus-key": key,
+    on: () => { if (!busy) action(); },
+  });
   b.append(el("span", { textContent: label }));
   if (hint) b.append(el("em", { textContent: hint }));
   return b;
@@ -199,12 +230,12 @@ function shotButtons() {
   return el(
     "div",
     { className: "row" },
-    button("↺ Replay last shot", () => send("replay")),
+    button("Replay last shot", () => send("replay")),
     button("Skip replay", () => send("skip")),
   );
 }
 
-function renderIdle(box) {
+function renderIdle(box, actions) {
   const last = view.last;
   if (view.game_over && last) {
     const winner = last.players.find((p) => p.id === last.winner);
@@ -229,7 +260,7 @@ function renderIdle(box) {
     return;
   }
 
-  box.append(button("Start game", () => send("new_game"), { cls: "go" }));
+  actions.append(button("Start game", () => send("new_game"), { cls: "go" }));
   if (last) {
     box.append(
       button(`Rematch · ${last.players[0].name} vs ${last.players[1].name}`, () => ((local = "rematch"), render()), {
@@ -240,9 +271,10 @@ function renderIdle(box) {
   box.append(shotButtons());
 }
 
-function renderSetup(box) {
+function renderSetup(box, actions) {
   const setup = view.setup;
-  header("New game", setup.picked.length === 2 ? setup.picked.map(nameOf).join(" vs ") : "Who's playing?");
+  header("New game", "Set up a game");
+  box.append(el("h2", { textContent: "Game type" }));
 
   const kinds = el("div", { className: "chips" });
   for (const kind of view.kinds) {
@@ -252,16 +284,17 @@ function renderSetup(box) {
   }
   box.append(kinds);
 
-  box.append(el("h2", { textContent: "Players · tap two" }));
+  box.append(el("h2", { textContent: `Players · ${setup.picked.length} of 2 selected` }));
   const list = el("div", { className: "players" });
   for (const p of view.players) {
     const at = setup.picked.indexOf(p.id);
-    list.append(
-      button(p.name, () => send("pick", { player: p.id }), {
-        cls: at >= 0 ? "picked" : "",
-        hint: at >= 0 ? `player ${at + 1}` : null,
-      }),
-    );
+    const choice = button(p.name, () => send("pick", { player: p.id }), {
+      cls: at >= 0 ? "picked" : "",
+      hint: at >= 0 ? `Player ${at + 1}` : null,
+      key: `player-${p.id}`,
+    });
+    choice.setAttribute("aria-pressed", String(at >= 0));
+    list.append(choice);
   }
   if (local === "add") {
     const input = el("input", {
@@ -274,18 +307,28 @@ function renderSetup(box) {
       placeholder: "Name",
       ariaLabel: "New player's name",
     });
-    const form = el("form", { className: "name" }, input, el("button", { type: "submit", textContent: "Add" }));
+    const form = el(
+      "form",
+      { className: "name" },
+      input,
+      el("button", { type: "submit", textContent: "Add", "data-focus-key": "submit-player" }),
+      button("Cancel", () => ((local = null), render()), { cls: "quiet", key: "cancel-player" }),
+    );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (input.value.trim()) {
+      if (!busy && input.value.trim()) {
         waiting = false;
         send("add_player", { name: input.value });
       }
     });
     list.append(form);
-    setTimeout(() => input.focus(), 0);
+
   } else {
-    list.append(button("+ Add player", () => ((local = "add"), render()), { cls: "add" }));
+    list.append(button("Add player", () => {
+      local = "add";
+      render();
+      $("form.name input").focus();
+    }, { cls: "add" }));
   }
   box.append(list);
 
@@ -293,7 +336,7 @@ function renderSetup(box) {
     box.append(el("h2", { textContent: "Who breaks?" }));
     const breaks = el("div", { className: "chips" });
     for (const id of setup.picked) {
-      const b = button(nameOf(id), () => send("breaker", { player: id }));
+      const b = button(nameOf(id), () => send("breaker", { player: id }), { key: `breaker-${id}` });
       b.setAttribute("aria-pressed", String(id === setup.breaker));
       breaks.append(b);
     }
@@ -301,10 +344,12 @@ function renderSetup(box) {
   }
 
   const ready = setup.picked.length === 2 && setup.breaker !== null;
-  box.append(
-    button(ready ? `Start · ${setup.kind}` : "Start", () => send("start"), { cls: "go", disabled: !ready }),
-    button("Cancel", () => send("cancel"), { cls: "quiet" }),
-  );
+  actions.append(el(
+    "div",
+    { className: "setup-actions" },
+    button("Cancel setup", () => send("cancel"), { cls: "quiet" }),
+    button("Start game", () => send("start"), { cls: "go", disabled: !ready }),
+  ));
 }
 
 // --- the score (decision record 0002 point 5, turns 0003 point 6)
@@ -338,14 +383,15 @@ function scoreBoard(game) {
     const s = score.players[i];
     const atTable = score.turn === p.id;
     const run = `${rules(game).run} ${score.run}`;
-    const meta = [atTable ? (score.run ? `at the table · ${run}` : "at the table") : null];
+    const meta = [atTable && score.run ? run : null];
     if (s.fouls) meta.push(`${s.fouls} foul${s.fouls === 1 ? "" : "s"}`);
     return el(
       "div",
       { className: `side${atTable ? " turn" : ""}` },
       el("span", { className: "who", textContent: p.name }),
       el("b", { textContent: String(s.score) }),
-      el("small", { textContent: meta.filter(Boolean).join(" · ") || " " }),
+      atTable ? el("span", { className: "turn-label", textContent: "At the table" }) : null,
+      meta.some(Boolean) ? el("small", { textContent: meta.filter(Boolean).join(" · ") }) : null,
     );
   };
   return el("div", { className: "board" }, ...game.players.map(side));
@@ -361,7 +407,7 @@ function scoreButtons(game) {
       const row = el("div", { className: "balls" });
       for (const { ball, points, colour, text, wide, outline } of balls) {
         const cls = `ball${wide ? " wide" : ""}${outline ? " outline" : ""}`;
-        const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls });
+        const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls, key: `pot-${p.id}-${ball}` });
         b.style.setProperty("--ball", colour);
         b.style.setProperty("--ball-text", text);
         b.setAttribute("aria-label", `${p.name} potted the ${ball}`);
@@ -369,9 +415,13 @@ function scoreButtons(game) {
       }
       column.append(row);
     } else {
-      column.append(button("Potted", () => send("pot", { player: p.id }), { cls: "pot" }));
+      const pot = button("Potted", () => send("pot", { player: p.id }), { cls: "pot", key: `pot-${p.id}` });
+      pot.setAttribute("aria-label", `Potted for ${p.name}`);
+      column.append(pot);
     }
-    column.append(button("Foul", () => send("foul", { player: p.id }), { cls: "foul" }));
+    const foul = button("Foul", () => send("foul", { player: p.id }), { cls: "foul", key: `foul-${p.id}` });
+    foul.setAttribute("aria-label", `Foul by ${p.name}`);
+    column.append(foul);
     columns.append(column);
   }
   return columns;
@@ -400,10 +450,10 @@ function foulDetail(game, tap) {
   return box;
 }
 
-function renderPlaying(box) {
+function renderPlaying(box, actions) {
   const game = view.game;
   const score = game.score;
-  header(`${game.kind} · today ${game.today[0]}–${game.today[1]}`, game.players.map((p) => p.name).join(" vs "));
+  header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End game" : game.kind);
 
   if (local === "end") {
     // The player ahead is already selected (0002 point 5).
@@ -429,16 +479,19 @@ function renderPlaying(box) {
 
   const tap = score.last_tap;
   if (tap && tap.action === "foul") box.append(foulDetail(game, tap));
-  box.append(
+  actions.append(
     el(
       "div",
       { className: "last" },
-      el("p", {}, el("small", { textContent: "Last tap" }), tap ? tapText(tap, game) : "None yet"),
+      el("div", {},
+        el("p", { className: "last-label", textContent: "Last action" }),
+        el("p", { className: "last-value", textContent: tap ? tapText(tap, game) : "No actions yet" }),
+      ),
       button("Undo", () => send("undo", { tap: tap.id }), { disabled: !tap }),
     ),
   );
   const other = game.players.find((p) => p.id !== score.turn);
-  box.append(button(`⇄ Swap turn · ${other.name} to the table`, () => send("swap"), { cls: "quiet" }));
+  box.append(button(`Swap turn · ${other.name}`, () => send("swap"), { cls: "quiet", key: "swap" }));
   box.append(shotButtons());
   box.append(button("End game", () => ((local = "end"), render()), { cls: "end" }));
 }
@@ -447,7 +500,7 @@ function renderPlaying(box) {
 function renderSound() {
   const sound = $("#sound");
   sound.hidden = false;
-  sound.disabled = busy;
+  sound.setAttribute("aria-disabled", String(busy));
   sound.textContent = view.sound ? "🔊 Sound on" : "🔇 Sound off";
   sound.setAttribute("aria-pressed", String(view.sound));
   sound.title = "Sound effects on the table screen";
@@ -459,16 +512,31 @@ function render() {
   if (!view) return;
   renderSound();
   const box = $("#buttons");
+  const actions = $("#actions");
   const focused = document.activeElement;
-  const typing = focused && focused.tagName === "INPUT" ? focused.value : null;
+  const editing = focused instanceof HTMLInputElement;
+  const key = focused?.matches(":focus-visible") ? focused.dataset.focusKey : null;
+  // Keep the add-player form intact during unrelated redraws, including its draft and selection.
+  const form = local === "add" ? box.querySelector("form.name") : null;
   box.replaceChildren();
-  if (view.state === "setup") renderSetup(box);
-  else if (view.state === "playing") renderPlaying(box);
-  else renderIdle(box);
-  if (typing !== null) {
-    const input = box.querySelector("input");
-    if (input) input.value = typing; // a redraw while typing a name keeps what was typed
+  actions.replaceChildren();
+  if (view.state === "setup") renderSetup(box, actions);
+  else if (view.state === "playing") renderPlaying(box, actions);
+  else renderIdle(box, actions);
+  if (form && box.querySelector("form.name")) {
+    box.querySelector("form.name").replaceWith(form);
+    if (editing) focused.focus({ preventScroll: true });
+  }
+  if (key) {
+    const next = $(`[data-focus-key="${CSS.escape(key)}"]:not(:disabled)`);
+    (next || $("h1")).focus({ preventScroll: true });
   }
 }
+
+// Leave room for the sticky footer when the browser scrolls a focused control into view.
+const actionBar = $("#action-bar");
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--action-bar-height", `${actionBar.offsetHeight}px`);
+}).observe(actionBar, { box: "border-box" });
 
 follow();

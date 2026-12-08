@@ -126,8 +126,9 @@ class TableArea:
     and the `empty` table's picture (BGR, the small picture's size). Then `search` is where balls are looked
     for (the cloth and `REACH` past it, so a ball over a cushion's face is seen whole), `centres` where a
     ball's centre may be (the playing surface and `REACH` past it: a ball against a cushion has its centre a
-    few pixels either side of the nose), `pocket_margin` where that margin overlaps a pocket, and
-    `empty_lab` the empty table in CIELAB, to compare with."""
+    few pixels either side of the nose), `pocket_area` the calibrated pocket circles, `pocket_margin`
+    where the centre margin outside the playing surface overlaps a pocket, `pocket_zone` the pockets
+    and their outer jaws, and `empty_lab` the empty table in CIELAB, to compare with."""
 
     def __init__(
         self,
@@ -146,7 +147,9 @@ class TableArea:
         self.empty = empty
         self.centres: np.ndarray | None = None
         self.search: np.ndarray | None = None
+        self.pocket_area: np.ndarray | None = None
         self.pocket_margin: np.ndarray | None = None
+        self.pocket_zone: np.ndarray | None = None
         self.empty_lab: np.ndarray | None = None
         self.empty_lightness = 0.0  # the median CIELAB lightness of `empty_lab` on `search`
         w, h = self.size
@@ -168,14 +171,27 @@ class TableArea:
             pocket_area = np.zeros_like(surface)
             for x, y, r in self.pockets:
                 cv2.circle(pocket_area, (round(x), round(y)), round(r), 255, -1)
-            pocket_margin = (pocket_area > 0) & (surface == 0) & (centres > 0)
-            self.set_reference(empty, search, centres, pocket_margin)
+            pocket_area = pocket_area > 0
+            pocket_margin = pocket_area & (surface == 0) & (centres > 0)
+            # Glare can extend past a pocket circle along the adjoining cushion. Extend the shot
+            # filter by twice the centre margin there, keeping the cloth outside the circle eligible.
+            outer_jaws = (cv2.dilate(pocket_area.astype(np.uint8), ellipse, iterations=2) > 0) & (
+                surface == 0
+            )
+            self.set_reference(empty, search, centres, pocket_area, pocket_margin, pocket_area | outer_jaws)
 
     def set_reference(
-        self, empty: np.ndarray, search: np.ndarray, centres: np.ndarray, pocket_margin: np.ndarray
+        self,
+        empty: np.ndarray,
+        search: np.ndarray,
+        centres: np.ndarray,
+        pocket_area: np.ndarray,
+        pocket_margin: np.ndarray,
+        pocket_zone: np.ndarray,
     ) -> None:
         """Set the empty image and detector masks in this table's picture coordinates."""
-        self.empty, self.search, self.centres, self.pocket_margin = empty, search, centres, pocket_margin
+        self.empty, self.search, self.centres = empty, search, centres
+        self.pocket_area, self.pocket_margin, self.pocket_zone = pocket_area, pocket_margin, pocket_zone
         self.empty_lab = cv2.cvtColor(empty, cv2.COLOR_BGR2LAB).astype(np.float32)
         self.empty_lightness = float(np.median(self.empty_lab[::2, ::2, 0][search[::2, ::2] > 0]))
 

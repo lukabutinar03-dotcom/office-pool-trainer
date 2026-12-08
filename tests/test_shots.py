@@ -167,6 +167,23 @@ def test_on_the_locked_table_pockets_are_not_balls_and_a_ball_against_the_cushio
     ]
 
 
+def test_tilted_ball_and_thin_diagonal_mark_at_the_cushion() -> None:
+    frame = table()
+    centre = (LEFT + 6, TOP + 25)
+    cv2.ellipse(frame, centre, (10, 4), 40, 0, 360, WHITE, -1, cv2.LINE_AA)
+    # This mark also has a ball-sized area, but is too elongated in its own orientation.
+    cv2.ellipse(frame, (LEFT + 6, 180), (13, 2), 40, 0, 360, WHITE, -1, cv2.LINE_AA)
+    found = find_balls(frame, ShotSettings(), locked().area)
+    np.testing.assert_allclose(found.centres, [centre], atol=1)
+
+
+def test_cue_ball_just_beyond_the_shaft_is_kept():
+    frame = table([(230, 160, WHITE)])
+    cv2.line(frame, (0, 160), (219, 160), CUE, 3)
+    found = find_balls(frame, ShotSettings(), locked().area)
+    np.testing.assert_allclose(found.centres, [(230, 160)], atol=1)
+
+
 def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():
     frame = table(STILL_BALLS, jeans=260)
     # Taken alone, the jeans join the cloth and the button on them looks like a ball.
@@ -182,6 +199,40 @@ def test_someone_in_jeans_leaning_on_the_table_is_not_a_shot():
     found = [s for i, f in enumerate(still(3) + leaning + still(3)) if (s := detector.update(i / FPS, f))]
     assert found == []
     assert detector.balls == 3
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "dx", "dy"),
+    [(250, 40, 16, 0), (493, 45, 0, 15)],
+)
+def test_motion_confined_to_a_pocket_or_its_outer_jaw_is_not_a_shot(x, y, dx, dy):
+    detector = ShotDetector(table=locked())
+    positions = [0.0] * len(seconds(2))
+    positions += [i / FPS for i in seconds(1)]
+    positions += [1.0] * len(seconds(2))
+    for i, position in enumerate(positions):
+        frame = table([(350, 200, WHITE), (x + dx * position, y + dy * position, RED)])
+        assert detector.update(i / FPS, frame) is None
+        assert detector.balls == 2  # still available to the layout and trails
+        assert detector.moving_balls == 0
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "dx", "dy"),
+    [(260, 100, 0, -60), (493, 100, 0, 60)],
+)
+def test_ball_rolling_into_a_pocket_or_along_a_cushion_counts_as_a_shot(x, y, dx, dy):
+    detector = ShotDetector(table=locked())
+    positions = [0.0] * len(seconds(2))
+    positions += [i / FPS for i in seconds(1)]
+    positions += [1.0] * len(seconds(2))
+    found = []
+    for i, position in enumerate(positions):
+        frame = table([(x + dx * position, y + dy * position, RED)])
+        if shot := detector.update(i / FPS, frame):
+            found.append(shot)
+    assert len(found) == 1
+    assert found[0].end >= 2.8
 
 
 def test_the_detector_locks_the_table_once_it_has_learnt_it():
@@ -247,6 +298,29 @@ def test_a_hand_covering_a_ball_and_lifting_off_is_not_a_shot():
     covering = [table(STILL_BALLS, arm=350) for _ in seconds(2)]
     detector, found = run(still(1) + covering + still(3))
     assert found == [] and not detector.moving
+
+
+def test_placing_the_cue_ball_by_hand_is_not_a_shot():
+    detector = ShotDetector(table=locked())
+    objects = STILL_BALLS[:2]
+    resting = table([*objects, (300, 235, WHITE)])
+    frames = [table(objects)] * FPS * 2
+    for i in seconds(1):
+        x = 180 + 4 * (i + 1)
+        frame = table([*objects, (x, 235, WHITE)])
+        cv2.ellipse(frame, (x, 315), (17, 66), 0, 0, 360, SKIN, -1)
+        frames.append(frame)
+    frames += [resting] * FPS * 2
+    for i, frame in enumerate(frames):
+        assert detector.update(i / FPS, frame) is None
+        assert not detector.moving
+        assert detector.balls == (2 if i < 2 * FPS else 3)
+
+    # Once the hand is clear the placed ball can start a real shot, even without hitting another ball.
+    frames = [table([*objects, (300 + 4 * (i + 1), 235, WHITE)], arm=120) for i in seconds(1)]
+    frames += [frames[-1]] * FPS * 2
+    shots = [shot for i, frame in enumerate(frames) if (shot := detector.update(5 + i / FPS, frame))]
+    assert len(shots) == 1
 
 
 def test_a_shot_while_someone_moves_beside_the_table_ends_when_the_balls_stop():

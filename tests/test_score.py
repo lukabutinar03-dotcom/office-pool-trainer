@@ -72,6 +72,15 @@ def test_swap_before_the_first_shot_changes_who_breaks():
     assert score(POOL, [10], [swap(BOR, 1), pot(BOR, 12)]).turn == BOR
 
 
+def test_a_pot_after_a_manual_turn_change_counts_toward_the_new_holders_run():
+    for starts in ([], [0.5]):
+        taps = [pot(ANA, 1), swap(BOR, 2), pot(BOR, 3)]
+        s = score(POOL, starts, taps)
+        assert (s.turn, s.run, s.side(BOR).best_run) == (BOR, 1, 1)
+        s = score(POOL, starts, [*taps, swap(ANA, 4), pot(ANA, 5)])
+        assert (s.turn, s.run, s.side(ANA).best_run) == (ANA, 1, 1)
+
+
 def test_runs_last_while_a_player_keeps_the_table():
     taps = [pot(ANA, 12), pot(ANA, 22), pot(ANA, 32), pot(BOR, 52)]
     s = score(POOL, [10, 20, 30, 40, 50], taps)  # Ana pots in 1-3, misses 4; Bor pots in 5

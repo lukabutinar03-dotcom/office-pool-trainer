@@ -15,6 +15,9 @@ import os
 # Windows: without this, opening a USB camera through Media Foundation takes about 14 s instead of 1 s.
 # OpenCV reads it when it loads, so it has to be set before anything imports cv2 (see replay.py).
 os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
+# Native video backends can log the stream address before Python handles an error.
+os.environ["OPENCV_LOG_LEVEL"] = "SILENT"
+os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "-8"
 
 import argparse  # noqa: E402
 import logging  # noqa: E402
@@ -37,6 +40,7 @@ from options import (  # noqa: E402
     shot_settings,
     table_camera_key,
 )
+from replay_archive import ARCHIVE_NAME, ReplayArchive  # noqa: E402
 from shot_replay import ShotReplay  # noqa: E402
 from shots import ShotDetector  # noqa: E402
 from store import DB_NAME, Store  # noqa: E402
@@ -69,7 +73,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--data",
         default=str(DEFAULT_DATA),
-        help="folder for the database of players and games (default: data next to the app; the table PC "
+        help="folder for players, games and saved replays (default: data next to the app; the table PC "
         "keeps it outside the folder a deploy replaces)",
     )
     p.add_argument(
@@ -167,28 +171,37 @@ def main() -> None:
     store = Store(Path(args.data) / DB_NAME)
     games = Table(store, shots, default_kind=args.game)
     remote = remote_url(args.host, args.port, args.remote_url)
+    quality = args.jpeg_quality or 85
+    archive = ReplayArchive(
+        Path(args.data) / ARCHIVE_NAME, (table, stroke) if stroke is not None else (table,),
+        trails=shots.trails, jpeg_quality=quality,
+    )  # fmt: skip
     app = create_app(
-        table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots, games=games,
-        remote_url=remote, sounds=Path(args.sounds),
+        table, stroke, fps=args.fps, jpeg_quality=quality, shots=shots, games=games,
+        remote_url=remote, sounds=Path(args.sounds), archive=archive,
     )  # fmt: skip
     shown_host = "localhost" if args.host in ("127.0.0.1", ANY_HOST) else args.host
     log.info("Screen at http://%s:%d/screen   Keys: %s", shown_host, args.port, KEYS)
     log.info("Remote at %s   Database %s", remote, store.path)
+    log.info("Saved shot replays at %s", archive.path)
     log.info("Sound files of your own go in %s (see replay/sounds.py)", args.sounds)
     if args.host not in (ANY_HOST, "::") and not args.remote_url:
         log.info("Phones can't reach the remote while the app listens on %s; add --host 0.0.0.0", args.host)
     # log_config=None: uvicorn logs through our handlers (console or file). Streams never end by themselves,
     # so don't wait long for them when stopping.
-    uvicorn.run(
-        app,
-        host=args.host,
-        port=args.port,
-        log_config=None,
-        log_level="warning",
-        access_log=False,
-        timeout_graceful_shutdown=2,
-    )
-    store.close()
+    try:
+        uvicorn.run(
+            app,
+            host=args.host,
+            port=args.port,
+            log_config=None,
+            log_level="warning",
+            access_log=False,
+            timeout_graceful_shutdown=2,
+        )
+    finally:
+        archive.close()
+        store.close()
 
 
 if __name__ == "__main__":

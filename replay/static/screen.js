@@ -25,11 +25,19 @@ const panels = {
   side: $("#side"),
 };
 const progress = $("#progress");
+const savedDialog = $("#saved-replays");
 
 // What one panel shows for one feed: a stream view or a message, and a caption.
-function feedPanel(feed, status, prefix = "") {
+function feedPanel(feed, status, name) {
+  const prefix = name === "stroke" ? "STROKE  " : "";
+  const replay = shotReplay(status);
+  if (replay && replay.saved_feeds) {
+    return replay.saved_feeds.includes(name)
+      ? { view: "saved", caption: `${prefix}SAVED REPLAY #${replay.shot}`, color: "replay" }
+      : { view: null, caption: "" };
+  }
   if (!feed || !feed.connected) {
-    return { view: null, message: "NO SIGNAL", caption: prefix.trim(), color: "muted" };
+    return { view: null, message: "No camera signal", caption: prefix.trim(), color: "muted" };
   }
   if (mode.view === "delay") {
     const delay = status.delay;
@@ -40,7 +48,6 @@ function feedPanel(feed, status, prefix = "") {
     // The replay stream sends the live picture until the buffer is full, then switches by itself.
     return { view: "replay", caption: `${prefix}LIVE - replay starts in ${remaining} s`, color: "live" };
   }
-  const replay = shotReplay(status);
   if (replay) {
     return { view: "shot", caption: `${prefix}REPLAY  shot ${replay.shot}`, color: "replay" };
   }
@@ -71,21 +78,20 @@ function show(el, name, p) {
   const message = el.querySelector(":scope > .message");
   if (message) message.textContent = p.message || "";
   const caption = el.querySelector(":scope > .caption");
-  caption.textContent = p.caption;
+  if (caption.textContent !== p.caption) caption.textContent = p.caption;
   caption.dataset.color = p.color;
 }
 
 function render(status) {
   const { feeds } = status;
-  const main = mode.view === "virtual" ? virtualPanel(feeds.table) : feedPanel(feeds.table, status);
+  const replay = shotReplay(status);
+  const main = mode.view === "virtual" ? virtualPanel(feeds.table) : feedPanel(feeds.table, status, "table");
   show(panels.main, "table", main);
   virtual.hidden = mode.view !== "virtual";
 
-  const hasStroke = "stroke" in feeds;
+  const hasStroke = replay?.saved_feeds ? replay.saved_feeds.includes("stroke") : "stroke" in feeds;
   panels.side.hidden = !hasStroke;
-  if (hasStroke) {
-    show(panels.side, "stroke", feedPanel(feeds.stroke, status, "STROKE  "));
-  }
+  show(panels.side, "stroke", hasStroke ? feedPanel(feeds.stroke, status, "stroke") : { view: null, caption: "" });
 
   // In fixed delay the table always shows the past, so a live corner lets players line up the next shot. A
   // shot replay is short and the players watch it, so it gets the whole picture.
@@ -322,7 +328,8 @@ function playerBox(name, meta, { right = false, score = null, turn = false } = {
     "div",
     { className: "text" },
     el("p", { className: "name", textContent: name || "…" }),
-    el("p", { className: "meta", textContent: meta || " " }),
+    turn ? el("p", { className: "turn-label", textContent: "At the table" }) : null,
+    meta ? el("p", { className: "meta", textContent: meta }) : null,
   );
   box.append(text);
   if (score !== null) box.append(el("p", { className: "score", textContent: String(score) }));
@@ -362,18 +369,21 @@ function scoreMeta(g, i, rules) {
   const s = g.score;
   const p = s.players[i];
   const parts = [];
-  if (s.turn === p.id) parts.push(s.run ? `${rules?.run || "run"} ${s.run}` : "at the table");
+  if (s.turn === p.id && s.run) parts.push(`${rules?.run || "run"} ${s.run}`);
   if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
 
 // A small QR code at the end of the strip during a game, so others can join in on their phones.
 function remoteBox() {
-  return el("div", { className: "remote" }, qr(), el("p", { textContent: "Remote" }));
+  return el("div", { className: "remote" }, qr(), el("p", { textContent: "Scan for remote" }));
 }
 
 function freeStrip(t, status) {
-  const sub = el("p", { className: "sub", textContent: `Scan to start a game · ${remoteNote(status) || status.remote_url}` });
+  const localOnly = remoteNote(status);
+  const join = localOnly || "Scan the QR code or open ";
+  const address = localOnly ? null : el("b", { className: "remote-address", textContent: status.remote_url });
+  const sub = el("p", { className: "sub" }, join, address);
   const text = el("div", {}, el("p", { className: "big", textContent: "Table's free" }), sub);
   const last = t.last;
   if (last) {
@@ -386,7 +396,7 @@ function freeStrip(t, status) {
       el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
     );
   }
-  return el("div", { className: "free" }, qr(), text);
+  return el("div", { className: "free" }, localOnly ? null : qr(), text);
 }
 
 function setupStrip(t) {
@@ -516,7 +526,7 @@ let offline = false;
 function goOffline() {
   offline = true;
   $("#offline").hidden = false;
-  for (const img of document.querySelectorAll("img")) setStream(img, null);
+  for (const panel of Object.values(panels)) setStream(panel.querySelector(":scope > img"), null);
   showProgress(null);
 }
 
@@ -546,9 +556,59 @@ async function poll() {
 // Replay last shot and Skip go to the server, so every screen follows.
 async function shotCommand(action) {
   try {
-    await fetch(`/api/shots/${action}`, { method: "POST" });
+    const response = await fetch(`/api/shots/${action}`, { method: "POST" });
+    if (!response.ok) throw new Error();
+    if (action === "replay") {
+      const result = await response.json();
+      note(result.replaying ? "" : "No shot footage available yet.");
+    }
   } catch {
-    // offline: the next poll shows it
+    note("The replay command failed. Try again.");
+  }
+}
+
+const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+
+async function openSavedReplays() {
+  const message = savedDialog.querySelector("[role=status]");
+  const list = savedDialog.querySelector("ul");
+  list.replaceChildren();
+  message.textContent = "Loading saved replays…";
+  savedDialog.showModal();
+  try {
+    const response = await fetch("/api/shots/saved", { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const replays = await response.json();
+    message.textContent = replays.length ? "" : "No saved replays yet.";
+    for (const replay of replays) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      const date = savedDate.format(replay.recorded_at * 1000);
+      button.textContent = `#${replay.id} · ${date} · ${replay.duration.toFixed(1)} s`;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const result = await fetch(`/api/shots/saved/${replay.id}`, { method: "POST" });
+          if (result.status === 404) {
+            item.remove();
+            message.textContent = "That replay is no longer available.";
+            return;
+          }
+          if (!result.ok) throw new Error();
+          setMode("shots");
+          savedDialog.close();
+        } catch {
+          message.textContent = "Could not play this replay. Try again.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+      item.append(button);
+      list.append(item);
+    }
+  } catch {
+    message.textContent = "Could not load saved replays.";
   }
 }
 
@@ -577,6 +637,9 @@ function setMode(action) {
       mode.view = "shots";
       shotCommand("replay");
       break;
+    case "saved-replays":
+      if (!savedDialog.open) openSavedReplays();
+      return true;
     case "skip":
       shotCommand("skip");
       return true;
@@ -620,7 +683,6 @@ function hidePointer() {
     hideTimer = setTimeout(hidePointer, POINTER_HIDE_MS); // still pointing at a button
     return;
   }
-  if (controls.contains(document.activeElement)) document.activeElement.blur();
   document.body.classList.remove("pointer");
   note("");
 }
@@ -660,9 +722,11 @@ document.addEventListener("pointerdown", showPointer);
 const KEYS = { a: "shots", d: "delay", l: "live", v: "virtual", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
+  if (savedDialog.open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === " " && event.target instanceof HTMLButtonElement) return;
   const key = event.key.toLowerCase();
   if (key in KEYS) {
-    if (key === " ") event.preventDefault(); // space would also press the focused button
+    if (key === " ") event.preventDefault();
     setMode(KEYS[key]);
     return;
   }

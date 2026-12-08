@@ -103,6 +103,24 @@ def test_open_source_picks_the_kind(clip):
     src.close()
 
 
+def test_stream_errors_do_not_include_the_source_address(monkeypatch, caplog):
+    address = "http://camera.example.org/private-path"
+    monkeypatch.setattr(cv2, "VideoCapture", Mock(side_effect=cv2.error(address)))
+    with pytest.raises(OSError, match="^cannot open camera stream$"):
+        open_source(address)
+    capture = Mock()
+    capture.isOpened.return_value = True
+    capture.read.side_effect = cv2.error(address)
+    capture.release.side_effect = cv2.error(address)
+    monkeypatch.setattr(cv2, "VideoCapture", Mock(return_value=capture))
+    stream = open_source(address)
+    with pytest.raises(OSError, match="^camera stream read failed$"):
+        stream.read()
+    with pytest.raises(OSError, match="^camera stream close failed$"):
+        stream.close()
+    assert address not in caplog.text
+
+
 def test_open_source_rejects_unknown_value(tmp_path):
     with pytest.raises(OSError):
         open_source(str(tmp_path / "missing.mp4"))

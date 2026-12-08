@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
 
+permissions: {}
+
 jobs:
   pr-title:
     if: github.event_name == 'pull_request'
@@ -21,6 +23,8 @@ jobs:
 
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -35,10 +39,15 @@ jobs:
       - name: Tests
         run: pytest -q
       - name: JavaScript tests
-        run: node tests/js/test_effects.js
+        run: |
+          node tests/js/test_effects.js
+          node tests/js/test_kiosk_start.js
+          node tests/js/test_reconnect.js
 
   sensitive-data:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - name: Scan for sensitive data

@@ -106,7 +106,7 @@ Set your commit email to your GitHub noreply address:
 `git config user.email "<id>+<username>@users.noreply.github.com"`.
 
 **Enforcement:** the pre-commit hook and CI (`sensitive-data` check) scan for keys, tokens, passwords and
-email addresses. Put your own extra patterns (company domain, internal names) in a local, git-ignored
+email addresses. It reports locations and pattern categories. Put your own extra patterns (company domain, internal names) in a local, git-ignored
 `.sensitive-patterns` file. GitHub secret scanning and push protection are enabled on the repo.
 
 **If something sensitive gets in:** tell the maintainer straight away and **revoke/change the secret first**.

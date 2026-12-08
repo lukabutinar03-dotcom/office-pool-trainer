@@ -2,7 +2,18 @@
 All notable changes are listed here. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+### Fixed
+- Balls that appear oval at an angle near a cushion stay visible as the camera exposure changes (#42).
+- Windows deployments can replace app files while the app directory is still open.
+- Delayed pots and fouls stay tied to the rack that was open on the phone.
+- Pots after a manual turn change count toward the new player's run.
+- Camera capture retries after a frame cannot be processed, and calibration follows the selected source.
+- Replay last shot uses the archived footage after the live buffer expires or the app restarts.
+- The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
+
 ### Added
+- **Saved replays** on the table screen (#74). Every detected shot is saved automatically under `--data`.
+  The latest 100 replays stay playable after a restart. Saving another replay removes the oldest one.
 - Virtual table on the screen (button *Virtual table*, key `v`): a drawing of the table with the balls the
   app finds on it, each drawn as the ball of the game it is taken for (by its colour, and for pool whether it
   is striped), big enough to read the numbers, with the balls not found in a tray under the table. Updated
@@ -78,6 +89,9 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- Deployments stage dependencies before stopping the table and restore the previous release if cutover fails.
+- Make the table score and current turn easier to read, and group camera views and replay controls (#76).
+  The phone remote keeps *Start game* or *Undo* at the bottom and confirms scores, fouls and corrections.
 - The table is locked in place (#50). The camera doesn't move, so the app learns where the table is from its
   first 10 seconds of pictures and keeps it there, instead of finding it again from the cloth's colour on
   every frame; each frame only looks for the balls on it. The table is four straight sides with six pockets,
@@ -101,6 +115,14 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Reject cue-stick fragments that look like balls when the cue crosses a cushion (#73).
+- Prevent false shot replays when reflections shift inside a pocket or along its outer jaw (#81).
+- Keep keyboard-focused controls visible in the phone remote and saved replay list. Show the phone
+  remote address next to the QR code so players can type it.
+- The shot streams resume live frames as soon as a replay ends (#41).
+- Small reflections appearing or disappearing inside a pocket no longer count as balls (#67).
+- Keep the cue ball's identity on the virtual table and in replay trails through colour changes and brief
+  occlusions (#65).
 - Bright reflections outside the playing surface by a pocket need stronger evidence to count as balls (#60).
 - The virtual table checks the centre of a mostly white ball before assigning a striped-ball label (#61).
 - The calibrated virtual table draws a rectangular playing surface so the six pockets line up with the rails (#58).

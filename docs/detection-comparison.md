@@ -40,7 +40,27 @@ mode. It rotates mode order across repeats and images and reports p50 and p95 fr
 iterations. Repeats time the same images and contribute only once to accuracy. The JSON includes each
 frame's errors and individual timings.
 
-## Fixture results
+## Rerun with the detector from main at a7672ae
+
+On 8 December 2026 the comparison used the same four proxy frames and the same 18 original-camera
+frames and annotations as the earlier runs below. The curved views also project the calibrated pocket
+circles and outer jaws used by the updated detector. Every mode found all 118 annotated instances on
+the original images, and every mode misclassified all 26 confirmed labels.
+
+| Mode | Proxy misses / phantoms | Proxy wrong labels out of 12 | Original phantoms | Original p50 / p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Full (1.0) | 0 / 1 | 1 | 1 | 48.27 / 55.84 |
+| Partial (0.7) | 0 / 1 | 1 | 7 | 62.68 / 72.47 |
+| Raw | 1 / 1 | 3 | 8 | 43.95 / 52.10 |
+| Tuned raw | 0 / 1 | 1 | 8 | 43.44 / 51.07 |
+| Full with original colour | 0 / 1 | 1 | 1 | 48.65 / 56.64 |
+
+Keep full straightening for live detection. Both raw modes produced seven additional false detections
+across the original frames. Original-pixel colour sampling gave the same label error count as full
+straightening. The original-camera timings use 20 repeats per frame on the table PC while the test
+suite was running. Absolute timings across runs reflect different workloads.
+
+## Historical fixture results
 
 The repository's real empty-table and cushion captures are already straightened and reduced to
 520 pixels wide. The comparison inverse-projects them into proxy 1920×1080 camera images. It also draws
@@ -73,7 +93,7 @@ how each mode behaves with real glare, moving balls or the full range of dayligh
 only frames after the feed transform. Saved MJPEG frames, including the stationary cue-ball capture,
 are already straightened. The proxy run used main at 61abd02, which includes the fixes from PR #62.
 
-## Original-camera spot check
+## Historical original-camera spot check
 
 On 7 December 2026, a Windows shared read-only camera reader acquired six original 1920×1080
 frames while the table app was running. The app retained its camera configuration. All six frames
@@ -101,7 +121,7 @@ table PC. The timing includes generating the 1.0 presentation image in both raw 
 This confirms the tuned raw pipeline handles the stationary cue in this scene. It covers one
 ball position and one lighting condition.
 
-## Original-camera test with an empty reference
+## Historical original-camera test with an empty reference
 
 The [annotation manifest](detection-comparison/live-manifest.json) and
 [per-frame results and timings](detection-comparison/live-results.json) cover this run.

@@ -36,7 +36,8 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg, decode
 from game_kinds import GAME_KINDS
 from games import Table
-from layout import table_layout
+from layout import CueIdentity, table_layout
+from replay_archive import ReplayArchive
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from store import Store
@@ -199,6 +200,7 @@ def create_app(
     remote_url: str = "http://localhost:8000/",
     wait_longest: float = WAIT_LONGEST,
     sounds: Path | None = None,
+    archive: ReplayArchive | None = None,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops.
 
@@ -208,12 +210,15 @@ def create_app(
     the folder of sound files of your own; without it, the screen only has its own sounds.
     """
     shots = shots or ShotReplay(clock=clock)
+    shots.replay_sources(lambda t: table.item_at(t) is not None, archive.load_last if archive else None)
+    if archive is not None:
+        shots.add_clip_listener(archive.record)
     window = window if window is not None else ScreenWindow()
     games = games if games is not None else Table(Store(":memory:"), shots)
     qr = qr_svg(remote_url)
     feeds = {f.name: f for f in (table, stroke) if f is not None}
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
-    static_files = {p.name for p in STATIC.iterdir() if p.is_file()}
+    static_files = {p.name: p for p in STATIC.iterdir() if p.is_file()}
     interval = 1.0 / (2 * max(1, fps))  # look twice per camera frame, so frames go out with little delay
     looked: dict = {"at": None, "found": {}}
 
@@ -245,9 +250,10 @@ def create_app(
 
     @app.get("/static/{name}", include_in_schema=False)
     def static(name: str) -> FileResponse:
-        if name not in static_files:
+        path = static_files.get(name)
+        if path is None:
             raise HTTPException(404)
-        return FileResponse(STATIC / name, headers=NO_CACHE)
+        return FileResponse(path, headers=NO_CACHE)
 
     @app.get("/api/status")
     def status() -> dict:
@@ -274,7 +280,19 @@ def create_app(
             return {"connected": False}
         kind = GAME_KINDS.get(games.kind())  # None for a game of a kind no longer known: balls not told
         detector = shots.detector
-        return {"connected": True, **table_layout(frame, detector.settings, kind, detector.table.area)}
+        observation = shots.table_observation(frame, clock())
+        if observation is None:
+            layout = table_layout(frame, detector.settings, kind, detector.table.area, cue=CueIdentity(None))
+        else:
+            layout = table_layout(
+                observation.frame,
+                detector.settings,
+                kind,
+                observation.table,
+                detections=observation.balls,
+                cue=CueIdentity(observation.cue),
+            )
+        return {"connected": True, **layout}
 
     @app.get("/api/table")
     async def table_view(after: int | None = None, settings: int | None = None) -> dict:
@@ -299,7 +317,7 @@ def create_app(
             answer = games.command(body)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
-        return {**answer, "view": games.view()}
+        return {**answer, "view": {"started": started, **games.view()}}
 
     @app.get("/sounds/{name}", include_in_schema=False)
     def sound_file(name: str) -> FileResponse:
@@ -323,6 +341,18 @@ def create_app(
         """Stop the shot replay and go back to live (for a wrong detection)."""
         return {"skipped": shots.skip()}
 
+    @app.get("/api/shots/saved")
+    def saved_replays() -> list[dict]:
+        return archive.list() if archive is not None else []
+
+    @app.post("/api/shots/saved/{replay_id}")
+    def play_saved_replay(replay_id: int) -> dict:
+        replay = archive.load(replay_id) if archive is not None and 0 < replay_id < 2**63 else None
+        if replay is None:
+            raise HTTPException(404, "This replay is no longer available.")
+        shots.play_saved(replay)
+        return {"replaying": True}
+
     @app.post("/api/window/{action}")
     def window_action(action: str, request: Request) -> dict:
         # Only the screen itself, on this PC. The custom header keeps other web pages out: a browser asks
@@ -343,16 +373,21 @@ def create_app(
     @app.get("/stream/{name}/{view}")
     def stream(name: str, view: str) -> StreamingResponse:
         feed = feeds.get(name)
-        if feed is None or view not in VIEWS:
-            raise HTTPException(404)
-
-        def next_item() -> Item | None:
-            now = clock()
-            return pick_item(feed, view, now, shots.frame_time(now))
-
         finish = None
-        if feed is table and view == "shot" and shots.trails is not None:
-            next_item, finish = shot_with_trails(feed, shots, clock)
+        if view == "saved" and name in ("table", "stroke") and archive is not None:
+
+            def next_item() -> Item | None:
+                return shots.saved_frame(name, clock())
+        else:
+            if feed is None or view not in VIEWS:
+                raise HTTPException(404)
+
+            def next_item() -> Item | None:
+                now = clock()
+                return pick_item(feed, view, now, shots.frame_time(now))
+
+            if feed is table and view == "shot" and shots.trails is not None:
+                next_item, finish = shot_with_trails(feed, shots, clock)
         frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE

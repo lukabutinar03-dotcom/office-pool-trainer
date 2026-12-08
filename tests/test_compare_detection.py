@@ -1,10 +1,18 @@
 import argparse
 
 import numpy as np
-from compare_detection import geometry, local_ball_scale, original_colour, project_full, score
+from compare_detection import (
+    curved_calibration,
+    geometry,
+    local_ball_scale,
+    original_colour,
+    project_full,
+    score,
+)
 from frames import LENS_CENTRE, LENS_FOCAL
 from layout import measure_pixels
 from shots import ShotSettings
+from table_area import TableArea
 
 
 def test_local_diameter_scale_accounts_for_both_projection_axes():
@@ -53,3 +61,15 @@ def test_positions_are_matched_once_and_unknown_labels_only_count_when_annotated
         "wrong_labels": [{"expected": (0, 0, "cue"), "found": None}],
         "label_matches": 1,
     }
+
+
+def test_curved_calibration_preserves_pocket_masks_in_detector_coordinates():
+    empty = np.full((60, 100, 3), 140, np.uint8)
+    outline = np.array([(10, 10), (90, 10), (90, 50), (10, 50)])
+    full = TableArea(outline, (100, 60), [(12, 12, 7)], surface=True, cloth=outline, empty=empty)
+    y, x = np.mgrid[:60, :100].astype(np.float32)
+    points = np.dstack((99 - x, y))
+    variant = argparse.Namespace(transform=lambda frame: frame[:, ::-1])
+    curved = curved_calibration([empty], ShotSettings(), full, variant, points)
+    for name in ("mask", "search", "centres", "pocket_area", "pocket_margin", "pocket_zone", "from_edge"):
+        np.testing.assert_allclose(getattr(curved, name), getattr(full, name)[:, ::-1], atol=1e-5)

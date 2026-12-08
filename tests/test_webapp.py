@@ -82,15 +82,40 @@ def test_layout_shows_the_balls_found_on_the_newest_table_picture():
     from test_shots import STILL_BALLS, table
 
     feed = FakeFeed("table")
-    with TestClient(create_app(feed)) as client:
+    shots = ShotReplay()
+    with TestClient(create_app(feed, shots=shots)) as client:
         assert client.get("/api/layout").json() == {"connected": False}  # no signal
-        feed.live = as_jpeg(table(STILL_BALLS), 95)
+        frame = table(STILL_BALLS)
+        feed.live = lambda: frame
+        for i in range(3):
+            shots.on_frame(i / 30, frame)
         layout = client.get("/api/layout").json()
     assert layout["connected"] and layout["cloth"] is not None
     assert len(layout["balls"]) == 3
     assert layout["game"]["name"] == "8-ball"  # the default kind
     assert {"cue", "3"} <= {b["ball"] for b in layout["balls"]}  # white and red; the dark blue isn't told
     assert len(layout["missing"]) == 16 - 2
+
+
+def test_layout_keeps_the_cue_label_through_a_colour_change_and_camera_frame_race():
+    from test_shots import RED, WHITE, table
+
+    frame = table([(180, 160, WHITE), (330, 200, RED)])
+    feed = FakeFeed("table")
+    feed.live = lambda: frame
+    shots = ShotReplay(trails=False)
+    with TestClient(create_app(feed, shots=shots, clock=lambda: 0.10)) as client:
+        for i in range(2):
+            shots.on_frame(i / 30, frame)
+        assert all(ball["ball"] != "cue" for ball in client.get("/api/layout").json()["balls"])
+        shots.on_frame(2 / 30, frame)
+        frame = table([(184, 160, (38, 158, 200)), (330, 200, RED)])
+        # Feed.live already has the next frame, but the observation still belongs to the previous one.
+        cue = next(ball for ball in client.get("/api/layout").json()["balls"] if ball["ball"] == "cue")
+        assert cue["x"] == pytest.approx(180, abs=1)
+        shots.on_frame(3 / 30, frame)
+        cue = next(ball for ball in client.get("/api/layout").json()["balls"] if ball["ball"] == "cue")
+        assert cue["x"] == pytest.approx(184, abs=1)
 
 
 def test_layout_is_measured_on_the_raw_frame_not_the_jpeg():
@@ -178,13 +203,13 @@ def test_feeds_start_and_stop_with_the_server(feeds):
 def test_pages_are_served_without_caching(feeds):
     with TestClient(create_app(*feeds)) as client:
         page = client.get("/screen")
-        assert page.status_code == 200 and "screen.js" in page.text
+        assert page.status_code == 200 and "screen.js" in page.text and "theme.css" in page.text
         assert page.headers["cache-control"] == "no-cache"
         remote = client.get("/")  # what the QR code opens on a phone
-        assert remote.status_code == 200 and "remote.js" in remote.text
+        assert remote.status_code == 200 and "remote.js" in remote.text and "theme.css" in remote.text
         assert remote.headers["cache-control"] == "no-cache"
         assert "effects.js" in page.text
-        for name in ("screen.js", "effects.js", "remote.js", "remote.css"):
+        for name in ("screen.js", "effects.js", "remote.js", "remote.css", "theme.css"):
             assert client.get(f"/static/{name}").status_code == 200
 
 
@@ -208,6 +233,8 @@ def test_shot_replay_status_skip_and_replay_last(feeds):
         assert client.post("/api/shots/skip").json() == {"skipped": True}
         assert client.get("/api/status").json()["shots"]["replay"] is None
         assert client.post("/api/shots/skip").json() == {"skipped": False}
+        assert client.post("/api/shots/replay").json() == {"replaying": False}  # no buffered footage
+        feeds[0].history[9.0] = b"shot frame"
         assert client.post("/api/shots/replay").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"]["position"] == 0.0
 
@@ -238,24 +265,32 @@ def test_trails_go_only_on_replayed_pictures_of_the_moment_they_show():
     assert finish(next_item()) == (b"live", None)
 
 
-def test_shot_stream_sends_the_replayed_moment_of_each_camera(feeds):
-    table, stroke = feeds
+@pytest.mark.parametrize(("name", "trails"), [("table", True), ("table", False), ("stroke", True)])
+def test_shot_stream_resumes_live_frames_when_replay_ends(feeds, name, trails):
+    feed = next(feed for feed in feeds if feed.name == name)
     clock = Clock()
-    shots = ShotReplay(clock=clock)
-    table.live = as_jpeg(np.full((8, 8, 3), 200, np.uint8))
-    table.history = {9.0: as_jpeg(np.full((8, 8, 3), 50, np.uint8))}
-    shots.add(Shot(10.0, 12.0), now=13.5)  # the clip starts at 9.0
+    shots = ShotReplay(clock=clock, trails=trails)
+    replay_start = as_jpeg(np.full((8, 8, 3), 50, np.uint8))
+    replay_end = as_jpeg(np.full((8, 8, 3), 60, np.uint8))
+    live = as_jpeg(np.full((8, 8, 3), 200, np.uint8))
+    next_live = as_jpeg(np.full((8, 8, 3), 210, np.uint8))
+    feed.live = live
+    clip = shots.add(Shot(10.0, 12.0), now=13.5)
+    feed.history = {clip.start: replay_start, clip.end: replay_end}
     clock.now = 13.5
-    app = create_app(table, stroke, clock=clock, shots=shots)
+    app = create_app(*feeds, clock=clock, shots=shots)
     route = next(r for r in app.routes if getattr(r, "path", "") == "/stream/{name}/{view}")
-    response = route.endpoint("table", "shot")
+    stream = route.endpoint(name, "shot").body_iterator
 
-    async def first_frame():
-        return await anext(response.body_iterator)
+    async def frames():
+        assert await anext(stream) == mjpeg_part(replay_start)
+        clock.now += clip.duration
+        assert shots.status(clock.now)["replay"] is None
+        assert await anext(stream) == mjpeg_part(live)
+        feed.live = next_live
+        assert await anext(stream) == mjpeg_part(next_live)
 
-    part = asyncio.run(first_frame())
-    jpeg = part.split(b"\r\n\r\n", 1)[1][:-2]
-    assert abs(int(decode(jpeg).mean()) - 50) <= 2  # the frame from 9.0, not live
+    asyncio.run(asyncio.wait_for(frames(), timeout=2))
 
 
 @pytest.mark.parametrize(

@@ -3,11 +3,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 from layout import table_layout
 from options import table_camera_key
 from shots import ShotSettings, differs, find_balls
 from table_area import LEARN_SECONDS, LEARN_STEP, TableArea, TableLearner, TableLock
-from test_shots import BOTTOM, FLOOR, LEFT, RED, RIGHT, STILL_BALLS, TOP, WHITE, H, W, table
+from test_shots import BLUE, BOTTOM, FLOOR, LEFT, RED, RIGHT, STILL_BALLS, TOP, WHITE, H, W, table
 from web import parse_args
 
 CAMERA = "crop=(460, 290, 1040, 740) straighten=1.0"
@@ -199,6 +200,15 @@ def test_the_camera_key_changes_with_the_options_that_shape_the_picture():
     assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740", "--straighten", "--tilt", "2"]))
 
 
+def test_camera_calibration_distinguishes_sources_without_storing_the_address():
+    base = table_camera_key(parse_args(["--camera", "0"]))
+    for source in ("1", "test", "clip.mp4", "http://camera.example.org/live"):
+        key = table_camera_key(parse_args(["--camera", source]))
+        assert key != base
+        if len(source) > 4:
+            assert source not in key
+
+
 def test_the_empty_tables_picture_is_saved_next_to_the_table_and_loaded_with_it(tmp_path):
     path = tmp_path / "table.json"
     area = learn(TableLock(ShotSettings(), path, CAMERA), samples())
@@ -293,6 +303,49 @@ def test_touching_balls_are_found_without_another_ball_for_scale():
     np.testing.assert_allclose(sorted(found.centres.tolist()), [(200, 200), (212, 200)], atol=1.5)
 
 
+@pytest.mark.parametrize(
+    ("diameter", "angle", "cue", "minimum"),
+    [(12, 0, [], 15), (12, 0, [(350, 250, WHITE)], 16), (13, 30, [(350, 250, WHITE)], 13)],
+)
+def test_tight_break_rack_finds_individual_balls(diameter, angle, cue, minimum):
+    colours = [RED, WHITE, BLUE, (30, 195, 245), (40, 30, 40)]
+    rack = []
+    for row in range(5):
+        for column in range(row + 1):
+            x = round(220 + (column - row / 2) * diameter)
+            y = round(105 + row * diameter * np.sqrt(3) / 2)
+            rack.append((x, y, colours[len(rack) % len(colours)]))
+    frame = table([*rack, *cue])
+    for x, y, _ in rack[8:]:
+        cv2.ellipse(frame, (x, y), (4, 2), 30, 0, 360, WHITE, -1, cv2.LINE_AA)
+    expected_rack = np.array([(x, y) for x, y, _ in rack], dtype=float)
+    if angle:
+        # Resampling also blurs some of the boundaries between balls.
+        turn = cv2.getRotationMatrix2D((220, 125), angle, 1)
+        region = np.s_[66:192, 164:277]
+        frame[region] = cv2.warpAffine(frame, turn, (W, H))[region]
+        expected_rack = cv2.transform(expected_rack[None], turn)[0]
+
+    found = find_balls(frame, ShotSettings(), empty_table())
+
+    assert minimum <= len(found) <= 15 + len(cue)
+    expected = np.concatenate((expected_rack, np.array([(x, y) for x, y, _ in cue]).reshape(-1, 2)))
+    distances = np.linalg.norm(expected[:, None] - found.centres, axis=-1)
+    assert (distances.min(axis=0) < 2.5).all()
+    assert (distances.min(axis=1) < 2.5).sum() == len(found)
+
+
+def test_a_solid_object_the_size_of_a_break_rack_is_not_split_into_balls():
+    frame = table(STILL_BALLS)
+    cv2.fillConvexPoly(frame, np.array([(220, 100), (190, 155), (250, 155)]), (50, 90, 160))
+
+    found = find_balls(frame, ShotSettings(), empty_table())
+
+    np.testing.assert_allclose(
+        sorted(found.centres.tolist()), sorted((x, y) for x, y, _ in STILL_BALLS), atol=1
+    )
+
+
 def test_a_lighter_or_darker_picture_is_no_balls():
     # The camera's exposure changes with someone standing at the table, or the light through the window.
     area = empty_table()
@@ -335,14 +388,66 @@ def test_bright_patch_outside_a_pocket_does_not_count_as_a_ball():
     assert len(find_balls(frame, ShotSettings(), area)) == 0
 
 
-def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
+def test_small_reflection_changes_inside_pockets_do_not_count_as_balls():
+    surface = np.array([(LEFT, TOP), (RIGHT, TOP), (RIGHT, BOTTOM), (LEFT, BOTTOM)])
+    cloth = surface + np.array([(-8, -8), (8, -8), (8, 8), (-8, 8)])
+    middle, corner = (W // 2, TOP + 1), (RIGHT - 5, TOP + 1)
+    pocket_shapes = [(W // 2, TOP, 16), (RIGHT, TOP, 17)]
+    empty = table()
+    for x, y, radius in pocket_shapes:
+        cv2.circle(empty, (x, y), radius, (4, 4, 4), -1)
+    cv2.circle(empty, corner, 4, (45, 70, 180), -1)
+    area = TableArea(surface, (W, H), pocket_shapes, True, cloth, empty)
+
+    frame = empty.copy()
+    cv2.circle(frame, middle, 5, (9, 18, 167), -1)  # a reflection appears
+    cv2.circle(frame, corner, 4, (4, 4, 4), -1)  # a reflection disappears
+    cv2.circle(frame, (120, 90), 6, WHITE, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(found.centres, [(120, 90)], atol=1)
+
+    # A full-sized ball remains detectable even when its image lies within the pocket circle.
+    occupied = frame.copy()
+    cv2.circle(occupied, middle, 7, RED, -1)
+    found = find_balls(occupied, ShotSettings(), area)
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(120, 90), middle], atol=1)
+
+    # A smaller silhouette that reaches onto the cloth still counts at the pocket rim.
+    rim = (W // 2, TOP + 16)
+    cv2.circle(frame, rim, 5, WHITE, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(120, 90), rim], atol=1)
+
+    # A ball at the rim can touch the reflection and be split from the same foreground blob.
+    touching = (W // 2, TOP + 12)
+    frame = empty.copy()
+    cv2.circle(frame, (120, 90), 8, WHITE, -1)
+    cv2.circle(frame, middle, 5, RED, -1)
+    cv2.circle(frame, touching, 6, WHITE, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(sorted(found.centres.tolist()), [(120, 90), touching], atol=1)
+
+    # A short streak inside the pocket can still extend a replay trail.
+    frame = empty.copy()
+    cv2.circle(frame, (120, 90), 6, WHITE, -1)
+    cv2.rectangle(frame, (W // 2 - 6, TOP), (W // 2 + 7, TOP + 5), RED, -1)
+    found = find_balls(frame, ShotSettings(), area)
+    np.testing.assert_allclose(found.centres, [(120, 90)], atol=1)
+    np.testing.assert_allclose(found.streaks, [(W // 2 + 0.5, TOP + 2.5)], atol=1)
+
+
+@pytest.mark.parametrize("exposure", [1.0, 1.15])
+def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets(exposure: float) -> None:
     # 4 December 2026: 12 balls, eight of them against a cushion or by a pocket. Before #55 the app found 8
     # to 10 of them, the ones against the cushions as dark slivers.
     empty = cv2.imread(str(FRAMES / "empty-table.png"))
     area = learn(TableLock(ShotSettings()), [empty] * 20)
     assert area is not None
     assert len(find_balls(empty, ShotSettings(), area)) == 0
-    found = find_balls(cv2.imread(str(FRAMES / "balls-by-the-cushions.png")), ShotSettings(), area)
+    frame = cv2.imread(str(FRAMES / "balls-by-the-cushions.png"))
+    # At higher exposure the tilted ball by the lower-left pocket fills less of its upright box (#42).
+    frame = np.clip(frame * exposure, 0, 255).astype(np.uint8)
+    found = find_balls(frame, ShotSettings(), area)
     expected = [(209, 38), (45, 45), (447, 51), (46, 82), (380, 88), (283, 155), (450, 173), (204, 177),
                 (47, 192), (449, 231), (118, 239), (49, 242)]  # fmt: skip
     assert len(found) == len(expected)
@@ -352,6 +457,22 @@ def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
         w for (x, y), w in zip(found.centres, found.whiteness, strict=True) if np.hypot(x - 46, y - 82) <= 2
     ]
     assert white[0] > 0.3  # the white ball against the left cushion (0.0 to 0.1 before)
+
+
+def test_cue_crossing_the_cushion_does_not_add_a_ball():
+    empty = cv2.imread(str(FRAMES / "empty-table.png"))
+    area = learn(TableLock(ShotSettings()), [empty] * 20)
+    assert area is not None
+    frame = cv2.imread(str(FRAMES / "cue-by-the-cushion.png"))
+    found = find_balls(frame, ShotSettings(), area)
+    # The cue crosses the left cushion at (42, 80). The nearby yellow ball at (45, 45) is real.
+    expected = [
+        (45, 45), (380, 88), (417, 101), (439, 106), (283, 127), (283, 155),
+        (47, 192), (411, 191), (449, 231), (118, 239), (49, 242),
+    ]  # fmt: skip
+    assert len(found) == len(expected)
+    for x, y in expected:
+        assert min(np.hypot(x - fx, y - fy) for fx, fy in found.centres) <= 2
 
 
 def test_with_the_lamp_off_there_are_no_balls():

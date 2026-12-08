@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import sources
 from feed import Feed
+from frames import make_transform
 from options import make_feed
 
 
@@ -120,6 +121,39 @@ def test_windows_feed_tries_directshow_after_losing_media_foundation(monkeypatch
     msmf.release.assert_called_once()
 
 
+@pytest.mark.parametrize("quality", [0, 85])
+def test_feed_reconnects_when_a_frame_is_too_small_for_the_crop(monkeypatch, quality):
+    normal, small = solid(7), solid(3)[:, :8]
+    first = Mock()
+    first.read.side_effect = [normal, small]
+    second = Mock()
+    second.read.return_value = normal
+    sources_to_open = iter((first, second))
+    received = []
+
+    def watch(_now, frame):
+        received.append(frame)
+        if len(received) == 2:
+            feed._stop.set()
+
+    def before_retry(_timeout):
+        if not feed._stop.is_set():
+            assert feed.live_item() is None
+            assert "processing frames failed" in feed.error
+
+    feed = Feed(
+        "table", lambda: next(sources_to_open), delay=1, transform=make_transform(crop=(10, 0, 10, 10)),
+        on_frame=watch, jpeg_quality=quality,
+    )  # fmt: skip
+    monkeypatch.setattr(feed._stop, "wait", before_retry)
+    feed._run()
+
+    assert len(received) == 2
+    assert feed.error is None
+    first.close.assert_called_once()
+    second.close.assert_called_once()
+
+
 def test_feed_logs_the_real_frame_rate_once(caplog):
     clock = Clock()
     feed = Feed("table", lambda: None, delay=1.0, jpeg_quality=0, clock=clock)
@@ -154,6 +188,14 @@ def test_feed_keeps_history_for_shot_replays():
     assert feed.item_at(2.5)[0, 0, 0] == 20
     assert feed.item_at(1.0) is None  # older than the history
     assert Feed("t", lambda: None, delay=1.0).item_at(0.0) is None  # no history kept
+
+
+def test_clip_ignores_expired_frames_when_the_source_stops_delivering():
+    clock = Clock()
+    feed = Feed("stroke", lambda: None, delay=1, history=10, clock=clock)
+    feed.add_frame(solid(7))
+    clock.now = 12
+    assert feed.clip_frames(11, clock.now) == []
 
 
 def test_feed_shows_every_frame_to_its_watcher_and_survives_its_errors(caplog):

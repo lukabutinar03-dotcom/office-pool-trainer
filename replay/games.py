@@ -24,7 +24,8 @@ States:
   and whose turn it is are worked out from those (`score.py`). *End game* saves the winner, or no result for a
   game that was abandoned.
 
-*Potted* and *Foul* only need a game to be on, so two people scoring at once both count. *Undo* and the foul's
+*Potted* and *Foul* name the game they were sent from, so two people scoring at once both count and a late
+tap cannot land in a rematch. *Undo* and the foul's
 second tap name the tap they act on, so they never touch a newer tap the player didn't see, and undoing a tap
 twice does nothing the second time; they are not checked against the version either, because every detected
 shot moves the version on. *Swap turn* is checked against it: it acts on whose turn the phone showed.
@@ -282,6 +283,10 @@ class Table:
 
     def _score_command(self, action: str, c: dict, now: float) -> bool:
         g = self._state.game
+        if action in ("pot", "foul"):
+            game_id = c.get("game")
+            if type(game_id) is not int or game_id != g.id:
+                raise Refused("That score was for a different game. Try again.")
         rules = game_kind(g.kind)
         if action == "pot":
             player = self._player_in(c.get("player"), g.players)

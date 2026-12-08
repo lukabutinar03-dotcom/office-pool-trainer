@@ -5,45 +5,59 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pool trainer</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/screen.css">
 </head>
 <body>
   <!-- Always above the pictures. -->
   <nav id="controls" aria-label="Screen controls">
-    <button type="button" data-action="shots">Shot replays</button>
-    <button type="button" data-action="delay">Fixed delay</button>
-    <button type="button" data-action="live">Live</button>
-    <button type="button" data-action="virtual">Virtual table</button>
-    <button type="button" data-action="inset">Live inset</button>
-    <button type="button" data-action="replay-shot">Replay last shot</button>
-    <button type="button" data-action="skip">Skip</button>
+    <div class="control-group" role="group" aria-label="Table view">
+      <button type="button" data-action="live">Live</button>
+      <button type="button" data-action="shots">Auto replay</button>
+      <button type="button" data-action="virtual">Virtual table</button>
+    </div>
+    <div class="control-group" role="group" aria-label="Replay controls">
+      <button type="button" data-action="saved-replays" aria-haspopup="dialog">Saved replays</button>
+      <button type="button" data-action="replay-shot">Replay last shot</button>
+      <button type="button" data-action="skip">Skip replay</button>
+    </div>
+    <div class="control-group" role="group" aria-label="Delay controls">
+      <button type="button" data-action="delay">Fixed delay</button>
+      <button type="button" data-action="inset">Live inset</button>
+    </div>
     <span class="window-buttons">
       <button type="button" data-action="minimise">Minimise</button>
       <button type="button" data-action="close">Close</button>
     </span>
     <p class="note" role="status"></p>
   </nav>
+  <dialog id="saved-replays" aria-labelledby="saved-replays-title">
+    <form method="dialog">
+      <h2 id="saved-replays-title">Saved replays</h2>
+      <button type="submit" autofocus>Close</button>
+    </form>
+    <p role="status"></p>
+    <ul></ul>
+  </dialog>
   <main id="screen">
-    <div id="left">
-      <section class="panel" id="main">
+    <section class="panel" id="main">
+      <img alt="">
+      <!-- The virtual table (key v): the cloth and the balls the app finds, drawn by screen.js. -->
+      <div id="virtual" hidden><svg aria-label="Virtual table"></svg></div>
+      <p class="message"></p>
+      <p class="caption"></p>
+      <div class="panel" id="inset" hidden>
         <img alt="">
-        <!-- The virtual table (key v): the cloth and the balls the app finds, drawn by screen.js. -->
-        <div id="virtual" hidden><svg aria-label="Virtual table"></svg></div>
-        <p class="message"></p>
         <p class="caption"></p>
-        <div class="panel" id="inset" hidden>
-          <img alt="">
-          <p class="caption"></p>
-        </div>
-        <div id="progress" hidden>
-          <div class="track"><div class="fill"></div></div>
-          <p class="time"></p>
-        </div>
-      </section>
-      <!-- Under the table (decision record 0003): the QR code and last result when the table is free, the
-           set-up, the players, today's tally and the clock during a game, the result after it. Drawn by screen.js. -->
-      <section id="strip" aria-live="polite"></section>
-    </div>
+      </div>
+      <div id="progress" hidden>
+        <div class="track"><div class="fill"></div></div>
+        <p class="time"></p>
+      </div>
+    </section>
+    <!-- Under the table (decision record 0003): the QR code and last result when the table is free, the
+         set-up, the players, today's tally and the clock during a game, the result after it. Drawn by screen.js. -->
+    <section id="strip" aria-live="polite"></section>
     <section class="panel" id="side" hidden>
       <img alt="">
       <p class="message"></p>

@@ -12,15 +12,15 @@ shadow are not balls, so they never start or extend a shot. On every frame:
    scaled to the picture's, for the camera's exposure. Until the table is learnt: blobs whose colour stands
    out from the cloth around them (not from one cloth colour for the whole table: the lamp lights the cloth
    unevenly), away from the cloth's edge. Either way a blob must be ball-sized for this table and round or
-   oval; two or more balls touching make one blob, which is cut into its balls (`touching_balls`). An arm or
-   a cue reaching in is too big or too thin. A ball rolling fast is blurred into a streak along its way, too
-   long or too thin for a ball: such streaks are found apart from the balls, for the trails only (see
-   trails.py), and do not count for shots.
+   oval; two or more balls touching make one blob, which is cut into its balls (`touching_balls`). On a
+   calibrated table, a long, narrow strip of foreground can reveal a cue across the rail. A fast ball
+   blurs into a streak too long or thin for a ball. Streaks are used for trails (see trails.py).
 3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
    it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
    seconds before that: a still ball found a few pixels off, back and forth, keeps coming back to them.
-   Comparing with a moment ago as well as the last frame also sees a ball that is only creeping.
+   Comparing with a moment ago as well as the last frame also sees a ball that is only creeping. A ball
+   beside a large foreground patch reaching in over a cushion is visible but is not evidence of a shot.
 
 A shot starts with the first frame in which a ball moved and ends once no ball has moved for `still`
 seconds. Ball movement that is too short (a nudge) or too long (racking) is not a shot. All thresholds are
@@ -54,6 +54,14 @@ LIGHT_RANGE = (0.5, MAX_LIGHT_RATIO)
 CORE = 0.8
 SPLIT_MOST = 4
 SPLIT_PIECE = 0.3
+MAX_CLUSTER_BALLS = 22  # a full snooker set
+MIN_CLUSTER_COVERAGE = 0.7  # only keep a partial split if most of the patch can be explained by balls
+DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
+# The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
+CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
+CUE_LINE_GAP = 1.0  # multiples of the smallest ball diameter, to bridge changes in background contrast
+CUE_LINE_DISTANCE = 0.35  # candidate diameters from the centre to a shaft edge
+CUE_SHAFT_FILL = 0.55  # how much of a line sampled just inside the edge should be foreground
 # A ball rolling fast, blurred along its way (#40). The faster it rolls the longer and thinner its streak:
 # what stands out of it gets thinner as each spot sees the ball for less of the camera's exposure.
 STREAK_ACROSS = (0.5, 1.15)  # how wide a streak is across, in ball widths: not a cue, not an arm
@@ -88,6 +96,9 @@ class ShotSettings:
     differ: float = 30.0
     contrast: float = 35.0  # how far a ball's colour is from the cloth around it (CIELAB distance, 0-255)
     surround: float = 0.06  # how far around a spot the cloth's colour is taken from, as a share of the width
+    # Inside a pocket, small reflections can resemble balls. Require this equivalent diameter
+    # as a share of the playing width for blobs fully contained in a pocket circle.
+    pocket_ball_min: float = 0.024
 
 
 @dataclass(frozen=True)
@@ -115,6 +126,8 @@ class Balls:
     picture_width: int = 0
     streaks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
     directions: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
+    near_occlusion: frozenset[int] = frozenset()  # ball indices near a large obstruction from a cushion
+    in_pocket_zone: frozenset[int] = frozenset()  # indices near a pocket, for shot motion
     diameters: np.ndarray = field(default_factory=lambda: np.zeros(0))  # equal-area widths in the small image
 
     def __len__(self) -> int:
@@ -158,9 +171,12 @@ def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
     return (squared >= s.contrast**2).astype(np.uint8) * 255
 
 
-def differs(small: Frame, table: TableArea, s: ShotSettings) -> np.ndarray | None:
+def differs(
+    small: Frame, table: TableArea, s: ShotSettings, *, across_rails: bool = False
+) -> np.ndarray | None:
     """Pixels where `small` differs from the empty table's picture by at least `differ`, on the part of the
-    `table` balls are looked for (255 there), once the empty table is lit as this picture is.
+    `table` balls are looked for (255 there), once the empty table is lit as this picture is. Use
+    `across_rails` to keep foreground outside the search area when looking for the rest of a cue shaft.
 
     The light on the table changes with daylight and the camera's exposure. These changes are usually
     smooth across the table, while a ball is small and sharp. Subtract the median difference in each
@@ -173,14 +189,15 @@ def differs(small: Frame, table: TableArea, s: ShotSettings) -> np.ndarray | Non
         return None
     diff = lab - table.empty_lab
     h, w = diff.shape[:2]
-    tiny = cv2.resize(diff, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
-    size = max(3, round(s.surround * tiny.shape[1]) // 2 * 2 + 1)
+    tiny = cv2.resize(diff, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA)
+    size = max(3, round(DIFF_SURROUND_SCALE * s.surround * tiny.shape[1]) // 2 * 2 + 1)
     # OpenCV needs unsigned 8-bit pixels for large medians. Encode signed offsets about 128.
     encoded = np.clip(np.rint(tiny) + 128, 0, 255).astype(np.uint8)
     median = cv2.medianBlur(encoded, size).astype(np.float32) - 128
     diff -= cv2.resize(median, (w, h), interpolation=cv2.INTER_LINEAR)
     squared = cv2.transform(diff * diff, np.ones((1, 3), np.float32))  # summed over L, a and b
-    return ((squared >= s.differ**2) & (table.search > 0)).astype(np.uint8) * 255
+    foreground = (squared >= s.differ**2).astype(np.uint8) * 255
+    return foreground if across_rails else cv2.bitwise_and(foreground, table.search)
 
 
 def touching_balls(blob: np.ndarray) -> list[np.ndarray]:
@@ -190,9 +207,44 @@ def touching_balls(blob: np.ndarray) -> list[np.ndarray]:
     cores = (from_edge >= CORE * from_edge.max()).astype(np.uint8)
     if cv2.connectedComponents(cores)[0] < 3:  # the background and one core
         return []
-    # Each pixel's nearest core: the zero pixels' components of `1 - cores` are the cores.
+    return split_at_cores(blob, cores)
+
+
+def split_at_cores(blob: np.ndarray, cores: np.ndarray) -> list[np.ndarray]:
+    """Assign each foreground pixel to its nearest core."""
     _, nearest = cv2.distanceTransformWithLabels(1 - cores, cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_CCOMP)
     return [((nearest == k) & (blob > 0)).astype(np.uint8) for k in np.unique(nearest[cores > 0])]
+
+
+def crowded_balls(
+    blob: np.ndarray, raw: np.ndarray, picture: Frame, smallest: float, diameter: float
+) -> list[np.ndarray]:
+    """Find separate ball centres in a dense cluster. Use the original gaps and colour edges as
+    boundaries for the centre search, then use the cleaned foreground to measure the pieces."""
+    lab = cv2.cvtColor(picture, cv2.COLOR_BGR2LAB)
+    edges = cv2.Canny(lab, 70, 130)
+    foreground = np.pad((raw > 0) & (blob > 0), 1).astype(np.uint8)
+    if not foreground.any():
+        return []
+    interiors = foreground & np.pad(edges == 0, 1)
+    distances = cv2.distanceTransform(foreground, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    from_edge = cv2.distanceTransform(interiors, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    # Colour edges can also be markings on a ball. Give them less weight than gaps in the foreground.
+    distances = np.minimum(distances, from_edge + 2.0)
+    if not diameter:
+        # With no isolated ball to measure, estimate the scale from the larger interiors.
+        diameter = max(smallest, 2 * float(np.percentile(distances[distances > 0], 99)))
+    # A centre is the deepest point within about one ball radius. Nearby stripe edges and narrow
+    # gaps should not become their own centres. A wide flat ridge has no distinct centre.
+    radius = max(1, round(0.45 * diameter))
+    nearby = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+    peaks = ((distances == cv2.dilate(distances, nearby)) & (distances >= 0.26 * diameter)).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(peaks)
+    if not 2 <= count - 1 <= MAX_CLUSTER_BALLS:
+        return []
+    if np.any(stats[1:, 2:4] > radius):
+        return []
+    return split_at_cores(np.pad(blob, 1), peaks)
 
 
 def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
@@ -211,6 +263,47 @@ def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
     ):
         return along
     return None
+
+
+def along_cue(foreground: np.ndarray, centres: np.ndarray, widths: np.ndarray, smallest: float) -> np.ndarray:
+    """Find ball candidates centred on a long foreground edge, including a shaft crossing a rail."""
+    edges = cv2.Canny(foreground, 50, 100)
+    segments = cv2.HoughLinesP(
+        edges,
+        1,
+        np.pi / 180,
+        max(1, round(2 * smallest)),
+        # HoughLinesP measures along the horizontal or vertical axis. Check the actual length below.
+        minLineLength=max(1, round(CUE_LINE_LENGTH * smallest / np.sqrt(2))),
+        maxLineGap=max(1, round(CUE_LINE_GAP * smallest)),
+    )
+    if segments is None:
+        return np.zeros(len(centres), dtype=bool)
+    segments = segments.reshape(-1, 2, 2)
+    vectors = segments[:, 1] - segments[:, 0]
+    lengths = np.linalg.norm(vectors, axis=1)
+    long = lengths >= CUE_LINE_LENGTH * smallest
+    starts = segments[long, 0]
+    vectors, lengths = vectors[long], lengths[long]
+    along = vectors / lengths[:, None]
+    across = along[:, [1, 0]] * [-1, 1]
+    offsets = centres[:, None, :] - starts
+    projection = np.sum(offsets * along, axis=2)
+    distance = np.abs(np.sum(offsets * across, axis=2))
+    matches = (projection >= 0) & (projection <= lengths) & (distance <= CUE_LINE_DISTANCE * widths[:, None])
+    cue = np.zeros(len(centres), dtype=bool)
+    for k in np.flatnonzero(matches.any(axis=0)):
+        # Check for a narrow strip alongside the edge. A long edge from a hand or a group of
+        # balls can pass close to a ball centre too, but has more foreground farther from the edge.
+        offsets = smallest * np.array([-1.25, -0.5, 0.5, 1.25])
+        points = np.linspace(starts[k], starts[k] + vectors[k], round(lengths[k]))
+        xs, ys = np.rint(points[:, None] + offsets[:, None] * across[k]).astype(int).transpose(2, 0, 1)
+        fill = (
+            foreground[ys.clip(0, foreground.shape[0] - 1), xs.clip(0, foreground.shape[1] - 1)] > 0
+        ).mean(axis=0)
+        if max(fill[1:3]) >= CUE_SHAFT_FILL and max(fill[0], fill[3]) < CUE_SHAFT_FILL:
+            cue |= matches[:, k]
+    return cue
 
 
 def find_balls(
@@ -235,11 +328,13 @@ def find_balls(
         if table is None:
             return NO_BALLS
     cloth_width = table.box[2]
+    foreground = None
     if table.search is not None:
         # Whatever lies on the table: what differs from the empty table, its centre on the playing surface.
-        holes = differs(small, table, s)
-        if holes is None:
+        foreground = differs(small, table, s, across_rails=True)
+        if foreground is None:
             return Balls(NO_BALLS.centres, 0.0, picture_width=small.shape[1])
+        holes = cv2.bitwise_and(foreground, table.search)
         near_edge = table.centres == 0
     else:
         # Whatever lies on the table and stands out from the cloth around it, away from the cloth's edge.
@@ -247,23 +342,52 @@ def find_balls(
         near_edge = table.from_edge < s.edge * cloth_width
     # Closing fills in balls whose colour is partly close to the cloth's (a blue ball on blue cloth).
     kernel = np.ones((3, 3), np.uint8)
-    holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
+    raw = holes
+    holes = cv2.morphologyEx(cv2.morphologyEx(raw, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
+    pocket_min = min(s.pocket_ball_min * cloth_width, largest)
 
-    def ball_like(bw: int, bh: int, area: int, scale: float) -> bool:
+    def ball_like(
+        bw: float, bh: float, area: int, scale: float, cushion_blob: np.ndarray | None = None
+    ) -> bool:
         width = np.sqrt(4 * area / np.pi) / scale  # equal-area diameter at the reference scale
-        return (
-            smallest <= width <= largest
-            and max(bw, bh) <= s.aspect * min(bw, bh)
-            and area >= s.roundness * bw * bh
-        )
+        if not smallest <= width <= largest:
+            return False
+        if cushion_blob is not None and area < s.roundness * bw * bh:
+            # A ball stretched diagonally near a cushion can leave the corners of its upright box empty.
+            _, (bw, bh), degrees = cv2.minAreaRect(cv2.findNonZero(cushion_blob))
+            angle = np.deg2rad(degrees)
+            # The box encloses pixel centres. Include the span of one square pixel along each rotated axis.
+            pixel = abs(np.cos(angle)) + abs(np.sin(angle))
+            bw, bh = bw + pixel, bh + pixel
+        return max(bw, bh) <= s.aspect * min(bw, bh) and area >= s.roundness * bw * bh
+
+    def pocket_size_ok(x: int, y: int, mask: np.ndarray, width: float) -> bool:
+        if width >= pocket_min or table.pocket_area is None:
+            return True
+        ys, xs = np.nonzero(mask)
+        return not table.pocket_area[y + ys, x + xs].all()
 
     # Each blob's pixels (a mask over its box) and box, then the balls among them.
-    blobs = []
+    blobs, occlusions = [], []
     for i in range(1, count):
         bx, by, bw, bh, area = stats[i]
         x, y = (round(value) for value in centroids[i])
+        region = np.s_[by : by + bh, bx : bx + bw]
+        large = table.search is not None and area >= np.pi * largest**2
+        if near_edge[y, x] and not large:
+            continue
+        mask = (labels[region] == i).astype(np.uint8)
+        # A reaching arm covers much more area than a ball and crosses the playing surface's
+        # boundary. Its outline lets us check only the nearby balls, even when their blobs are separate.
+        if large:
+            edge = near_edge[region][mask > 0]
+            if edge.any() and not edge.all():
+                outline = cv2.findContours(
+                    mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(int(bx), int(by))
+                )[0]
+                occlusions.extend(outline)
         if near_edge[y, x]:
             continue
         if table.pocket_margin is not None and table.pocket_margin[y, x]:
@@ -275,32 +399,56 @@ def find_balls(
             change = np.median(current - table.empty_lab[rows, columns], axis=(0, 1))
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
-        mask = (labels[by : by + bh, bx : bx + bw] == i).astype(np.uint8)
         scale = 1.0 if local_scale is None else float(local_scale[y, x])
-        width = np.sqrt(4 * area / np.pi) / scale
+        width = np.sqrt(4 * area / np.pi)
+        reference_width = width / scale
+        cushion_blob = mask if table.from_edge[y, x] <= width else None
+        ok = ball_like(bw, bh, area, scale, cushion_blob)
+        if ok and not pocket_size_ok(bx, by, mask, reference_width):
+            continue
         parts = []
-        if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
+        if np.sqrt(2) * smallest <= reference_width <= np.sqrt(SPLIT_MOST) * largest:
             parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
             if not 2 <= len(parts) <= SPLIT_MOST or not all(
                 ball_like(*cv2.boundingRect(part)[2:], int(part.sum()), scale) for part in parts
             ):
                 parts = []
-        blobs.append((bx, by, mask, width, ball_like(bw, bh, area, scale), parts, scale))
+        blobs.append((bx, by, mask, reference_width, ok, parts, scale))
     single = [width for _, _, _, width, ok, parts, _ in blobs if ok and not parts]
-    reference_width = ball_width if local_scale is None else 0.0
-    if single:
-        reference_width = float(np.median(single))
+    fallback = ball_width if local_scale is None else 0.0
+    usual = float(np.median(single)) if single else fallback
     balls, others = [], []
-    for bx, by, mask, _, ok, parts, scale in blobs:
-        if parts and (
-            not reference_width
-            or all(
-                abs(np.sqrt(4 * int(p.sum()) / np.pi) / (reference_width * scale) - 1) <= SPLIT_PIECE
-                for p in parts
-            )
+    for bx, by, mask, width, ok, parts, scale in blobs:
+        if (
+            not parts
+            and width >= max(np.sqrt(2) * smallest, 1.35 * usual)
+            and width <= np.sqrt(MAX_CLUSTER_BALLS) * (usual * (1 + SPLIT_PIECE) if usual else largest)
         ):
-            balls.extend((bx - 1, by - 1, part) for part in parts)
-            continue
+            bh, bw = mask.shape
+            region = np.s_[by : by + bh, bx : bx + bw]
+            candidates = crowded_balls(mask, raw[region], small[region], smallest * scale, usual * scale)
+            covered = 0
+            for part in candidates:
+                area = int(part.sum())
+                part_width = np.sqrt(4 * area / np.pi) / scale
+                if ball_like(*cv2.boundingRect(part)[2:], area, scale) and (
+                    not usual or abs(part_width / usual - 1) <= SPLIT_PIECE
+                ):
+                    parts.append(part)
+                    covered += area
+            if len(parts) != len(candidates) and (
+                len(candidates) <= SPLIT_MOST or covered < MIN_CLUSTER_COVERAGE * mask.sum()
+            ):
+                parts = []
+        if parts:
+            kept_parts = []
+            for part in parts:
+                part_width = np.sqrt(4 * int(part.sum()) / np.pi) / scale
+                if pocket_size_ok(bx - 1, by - 1, part, part_width):
+                    kept_parts.append((part, part_width))
+            if not usual or all(abs(part_width / usual - 1) <= SPLIT_PIECE for _, part_width in kept_parts):
+                balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
+                continue
         if ok:
             balls.append((bx, by, mask))
         elif max(mask.shape) <= STREAK_LONGEST * largest * scale:
@@ -311,7 +459,18 @@ def find_balls(
         centres.append((bx + xs.mean(), by + ys.mean()))
         widths.append(float(np.sqrt(4 * len(xs) / np.pi)))
         white.append(whiteness(hsv[by + ys, bx + xs]))
-    usual = float(np.median(widths)) if widths else 0.0
+    centres = np.array(centres).reshape(-1, 2)
+    widths = np.array(widths)
+    white = np.array(white)
+    if foreground is not None and len(centres):
+        keep = ~along_cue(foreground, centres, widths, smallest)
+        centres, widths, white = centres[keep], widths[keep], white[keep]
+    usual = float(np.median(widths)) if len(widths) else 0.0
+    near_occlusion = frozenset(
+        i
+        for i, centre in enumerate(centres)
+        if any(cv2.pointPolygonTest(outline, tuple(centre), True) >= -usual * 1.5 for outline in occlusions)
+    )
     streaks, directions = [], []
     for bx, by, mask in others if usual or ball_width else ():
         ys, xs = np.nonzero(mask)
@@ -319,20 +478,28 @@ def find_balls(
         if direction is not None:
             streaks.append((bx + xs.mean(), by + ys.mean()))
             directions.append(direction)
+    in_pocket_zone = frozenset()
+    if table.pocket_zone is not None:
+        x, y = np.rint(centres).astype(int).T
+        in_pocket_zone = frozenset(np.flatnonzero(table.pocket_zone[y, x]).tolist())
     return Balls(
-        np.array(centres).reshape(-1, 2),
+        centres,
         usual,
-        np.array(white),
+        white,
         hsv.shape[1],
         np.array(streaks).reshape(-1, 2),
         np.array(directions).reshape(-1, 2),
-        np.array(widths),
+        near_occlusion=near_occlusion,
+        in_pocket_zone=in_pocket_zone,
+        diameters=widths,
     )
 
 
 def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     """Indexes of the balls in `now` that moved since `before`: matched with their nearest ball (each the
-    other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it."""
+    other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it.
+    Either sighting next to a reaching hand could be part of a placement. Movement confined to a pocket
+    zone is ignored because glare can shift a detection there."""
     if not len(now) or not len(before):
         return set()
     width = now.width
@@ -342,7 +509,13 @@ def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     moved = set()
     for i, j in enumerate(nearest_before):
         d = dist[i, j]
-        if nearest_now[j] == i and move * width <= d <= MAX_JUMP * width:
+        if (
+            nearest_now[j] == i
+            and move * width <= d <= MAX_JUMP * width
+            and i not in now.near_occlusion
+            and j not in before.near_occlusion
+            and (i not in now.in_pocket_zone or j not in before.in_pocket_zone)
+        ):
             moved.add(i)
     return moved
 
