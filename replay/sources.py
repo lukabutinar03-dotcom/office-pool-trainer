@@ -59,7 +59,15 @@ class CameraSource:
         self, target: int | str, width: int, height: int, fps: int, *, preferred_backend: int = cv2.CAP_MSMF
     ):
         self._first_frame: Frame | None = None
-        if sys.platform != "win32" or not isinstance(target, int):
+        self._stream = isinstance(target, str)
+        if isinstance(target, str):
+            try:
+                self._cap = self._open_capture(target, width, height, fps)
+            except (OSError, cv2.error):
+                raise OSError("cannot open camera stream") from None
+            self.backend = cv2.CAP_ANY
+            return
+        if sys.platform != "win32":
             self._cap = self._open_capture(target, width, height, fps)
             self.backend = cv2.CAP_ANY
             return
@@ -110,11 +118,21 @@ class CameraSource:
         if self._first_frame is not None:
             frame, self._first_frame = self._first_frame, None
             return frame
-        ok, frame = self._cap.read()
+        try:
+            ok, frame = self._cap.read()
+        except cv2.error:
+            if self._stream:
+                raise OSError("camera stream read failed") from None
+            raise
         return frame if ok and frame is not None and frame.size else None
 
     def close(self) -> None:
-        self._cap.release()
+        try:
+            self._cap.release()
+        except cv2.error:
+            if self._stream:
+                raise OSError("camera stream close failed") from None
+            raise
 
 
 class FileSource:

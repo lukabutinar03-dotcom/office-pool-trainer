@@ -13,6 +13,9 @@ import os
 # (measured with the table camera), at every start and every reconnect. OpenCV reads it when it loads,
 # so it has to be set before anything imports cv2.
 os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
+# Native video backends can log the stream address before Python handles an error.
+os.environ["OPENCV_LOG_LEVEL"] = "SILENT"
+os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "-8"
 
 import argparse  # noqa: E402
 import logging  # noqa: E402
