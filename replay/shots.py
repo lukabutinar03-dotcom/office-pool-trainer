@@ -121,6 +121,7 @@ class Balls:
     picture_width: int = 0
     streaks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
     directions: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
+    in_pocket_zone: frozenset[int] = frozenset()  # indices near a pocket, for shot motion
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -380,19 +381,26 @@ def find_balls(
         if direction is not None:
             streaks.append((bx + xs.mean(), by + ys.mean()))
             directions.append(direction)
+    positions = np.array(centres).reshape(-1, 2)
+    in_pocket_zone = frozenset()
+    if table.pocket_zone is not None:
+        x, y = np.rint(positions).astype(int).T
+        in_pocket_zone = frozenset(np.flatnonzero(table.pocket_zone[y, x]).tolist())
     return Balls(
-        np.array(centres).reshape(-1, 2),
+        positions,
         usual,
         np.array(white),
         hsv.shape[1],
         np.array(streaks).reshape(-1, 2),
         np.array(directions).reshape(-1, 2),
+        in_pocket_zone,
     )
 
 
 def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     """Indexes of the balls in `now` that moved since `before`: matched with their nearest ball (each the
-    other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it."""
+    other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it.
+    Movement confined to a pocket zone is ignored because glare can shift a detection there."""
     if not len(now) or not len(before):
         return set()
     width = now.width
@@ -402,7 +410,11 @@ def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     moved = set()
     for i, j in enumerate(nearest_before):
         d = dist[i, j]
-        if nearest_now[j] == i and move * width <= d <= MAX_JUMP * width:
+        if (
+            nearest_now[j] == i
+            and move * width <= d <= MAX_JUMP * width
+            and (i not in now.in_pocket_zone or j not in before.in_pocket_zone)
+        ):
             moved.add(i)
     return moved
 
