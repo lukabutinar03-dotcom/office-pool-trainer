@@ -7,6 +7,26 @@ $deployedFile = Join-Path $appDir 'app\release.txt'
 $versionFile = Join-Path $appDir 'deployed-version.txt'
 $dataFile = Join-Path $appDir 'app\data\scores.txt'
 $deploy = Join-Path $repo 'scripts\deploy.ps1'
+Add-Type @'
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class DeployTestDirectory
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(
+        string path, uint access, uint share, System.IntPtr security,
+        uint disposition, uint flags, System.IntPtr template);
+    public static SafeFileHandle OpenWithoutDeleteSharing(string path)
+    {
+        const uint ListDirectory = 1, ShareReadWrite = 3, OpenExisting = 3, BackupSemantics = 0x02000000;
+        return CreateFile(path, ListDirectory, ShareReadWrite, System.IntPtr.Zero, OpenExisting,
+                          BackupSemantics, System.IntPtr.Zero);
+    }
+}
+'@
+$appHandle = $null
+$dataHandle = $null
 
 $taskState = @{ State = 'Running'; Stops = 0; Starts = 0; FailStart = $false }
 
@@ -38,6 +58,10 @@ try {
     Set-Content $deployedFile 'old'
     Set-Content $versionFile 'old-rev'
     Set-Content $dataFile 'score'
+    # Leave the app directory and a data file open through the update, as on the table PC.
+    $appHandle = [DeployTestDirectory]::OpenWithoutDeleteSharing((Join-Path $appDir 'app'))
+    if ($appHandle.IsInvalid) { throw 'Could not open the deployed app directory for the lock test.' }
+    $dataHandle = [IO.File]::Open($dataFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
     Set-Content (Join-Path $repo 'release.txt') 'new'
     Set-Content (Join-Path $repo 'requirements.txt') '# No packages needed for this fixture'
     Set-Content (Join-Path $repo 'replay\replay.py') '# OK'
@@ -74,6 +98,8 @@ try {
     Assert-Equal $LASTEXITCODE 0
     Write-Host 'Deployment checks passed'
 } finally {
+    if ($dataHandle) { $dataHandle.Dispose() }
+    if ($appHandle) { $appHandle.Dispose() }
     # The test creates a unique child of the system temp directory.
     if ((Test-Path -LiteralPath $root) -and (Split-Path -Leaf $root) -match '^pool-deploy-test-[a-f0-9]{32}$') {
         Remove-Item -LiteralPath $root -Recurse -Force
