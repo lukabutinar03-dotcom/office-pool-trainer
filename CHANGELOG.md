@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Balls that appear oval at an angle near a cushion stay visible as the camera exposure changes (#42).
 - Windows deployments can replace app files while the app directory is still open.
 - Delayed pots and fouls stay tied to the rack that was open on the phone.
 - Pots after a manual turn change count toward the new player's run.

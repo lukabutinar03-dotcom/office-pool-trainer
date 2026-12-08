@@ -339,13 +339,18 @@ def find_balls(
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
     pocket_min = min(s.pocket_ball_min * cloth_width, largest)
 
-    def ball_like(bw: int, bh: int, area: int) -> bool:
+    def ball_like(bw: float, bh: float, area: int, cushion_blob: np.ndarray | None = None) -> bool:
         width = np.sqrt(4 * area / np.pi)  # of a circle with the same area
-        return (
-            smallest <= width <= largest
-            and max(bw, bh) <= s.aspect * min(bw, bh)
-            and area >= s.roundness * bw * bh
-        )
+        if not smallest <= width <= largest:
+            return False
+        if cushion_blob is not None and area < s.roundness * bw * bh:
+            # A ball stretched diagonally near a cushion can leave the corners of its upright box empty.
+            _, (bw, bh), degrees = cv2.minAreaRect(cv2.findNonZero(cushion_blob))
+            angle = np.deg2rad(degrees)
+            # The box encloses pixel centres. Include the span of one square pixel along each rotated axis.
+            pixel = abs(np.cos(angle)) + abs(np.sin(angle))
+            bw, bh = bw + pixel, bh + pixel
+        return max(bw, bh) <= s.aspect * min(bw, bh) and area >= s.roundness * bw * bh
 
     def pocket_size_ok(x: int, y: int, mask: np.ndarray, width: float) -> bool:
         if width >= pocket_min or table.pocket_area is None:
@@ -384,7 +389,8 @@ def find_balls(
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
         width = np.sqrt(4 * area / np.pi)
-        ok = ball_like(bw, bh, area)
+        cushion_blob = mask if table.from_edge[y, x] <= width else None
+        ok = ball_like(bw, bh, area, cushion_blob)
         if ok and not pocket_size_ok(bx, by, mask, width):
             continue
         parts = []

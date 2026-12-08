@@ -436,14 +436,18 @@ def test_small_reflection_changes_inside_pockets_do_not_count_as_balls():
     np.testing.assert_allclose(found.streaks, [(W // 2 + 0.5, TOP + 2.5)], atol=1)
 
 
-def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
+@pytest.mark.parametrize("exposure", [1.0, 1.15])
+def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets(exposure: float) -> None:
     # 4 December 2026: 12 balls, eight of them against a cushion or by a pocket. Before #55 the app found 8
     # to 10 of them, the ones against the cushions as dark slivers.
     empty = cv2.imread(str(FRAMES / "empty-table.png"))
     area = learn(TableLock(ShotSettings()), [empty] * 20)
     assert area is not None
     assert len(find_balls(empty, ShotSettings(), area)) == 0
-    found = find_balls(cv2.imread(str(FRAMES / "balls-by-the-cushions.png")), ShotSettings(), area)
+    frame = cv2.imread(str(FRAMES / "balls-by-the-cushions.png"))
+    # At higher exposure the tilted ball by the lower-left pocket fills less of its upright box (#42).
+    frame = np.clip(frame * exposure, 0, 255).astype(np.uint8)
+    found = find_balls(frame, ShotSettings(), area)
     expected = [(209, 38), (45, 45), (447, 51), (46, 82), (380, 88), (283, 155), (450, 173), (204, 177),
                 (47, 192), (449, 231), (118, 239), (49, 242)]  # fmt: skip
     assert len(found) == len(expected)
