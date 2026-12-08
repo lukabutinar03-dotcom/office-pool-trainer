@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+from ball_colour import CUE_CORE, white_surface
 from frames import Frame
 from table_area import MAX_LIGHT_RATIO, TableArea, TableLock
 
@@ -142,12 +143,6 @@ def shrink(frame: Frame, width: int) -> Frame:
     if w <= width:
         return frame
     return cv2.resize(frame, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
-
-
-def whiteness(hsv: np.ndarray) -> float:
-    """How white some pixels are, 0 to 1: bright and without colour. The cue ball is the whitest ball."""
-    pixels = hsv.reshape(-1, 3).astype(np.float32) / 255
-    return float(np.mean(pixels[:, 2] * (1 - pixels[:, 1])))
 
 
 def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -458,7 +453,13 @@ def find_balls(
         ys, xs = np.nonzero(mask)
         centres.append((bx + xs.mean(), by + ys.mean()))
         widths.append(float(np.sqrt(4 * len(xs) / np.pi)))
-        white.append(whiteness(hsv[by + ys, bx + xs]))
+        core = (xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2 <= (CUE_CORE * widths[-1]) ** 2
+        pixels = small[by + ys, bx + xs]
+        surface, cue_centre = white_surface(pixels, core)
+        # The dimmest RGB channel gives the original brightness-weighted neutral
+        # score. It can still seed a tentative track when only part is white.
+        neutral = pixels.min(axis=1).mean() / 255
+        white.append(max(neutral, (float(surface.mean()) + cue_centre) / 2))
     centres = np.array(centres).reshape(-1, 2)
     widths = np.array(widths)
     white = np.array(white)

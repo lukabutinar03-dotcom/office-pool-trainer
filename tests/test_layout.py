@@ -2,9 +2,10 @@ import cv2
 import numpy as np
 import pytest
 from game_kinds import GAME_KINDS
-from layout import BALL_CORE, ball_layout, css_to_bgr, hex_colour, table_layout, tell_balls
-from shots import Balls, ShotSettings
+from layout import BALL_CORE, CueIdentity, ball_layout, css_to_bgr, hex_colour, table_layout, tell_balls
+from shots import Balls, ShotSettings, find_balls
 from test_shots import BOTTOM, FLOOR, LEFT, RIGHT, STILL_BALLS, TOP, H, W, table
+from trails import Trails
 
 SCALE = 3  # the camera's picture is bigger than the small one the balls are found in, as on the table PC
 RADIUS = 6.5 * SCALE
@@ -87,6 +88,35 @@ def test_shaded_yellow_solid_alongside_a_yellow_stripe():
     frame[:, :, 1][inside] = np.broadcast_to(green, inside.shape)[inside]
     layout = table_layout(frame, ShotSettings(), GAME_KINDS["8-ball"])
     assert [b["ball"] for b in sorted(layout["balls"], key=lambda b: b["x"])] == ["1", "9"]
+
+
+@pytest.mark.parametrize("with_cue", [True, False])
+def test_warm_cue_and_yellow_stripe_with_the_live_tracker(with_cue):
+    names = (["cue"] if with_cue else []) + ["9", "1", "11"]
+    positions = spread(names)
+    frame = picture("8-ball", positions)
+    for x, y, name in positions:
+        if name in ("cue", "9", "11"):
+            cx, cy = x * SCALE, y * SCALE
+            ys, xs = np.ogrid[: frame.shape[0], : frame.shape[1]]
+            disk = (xs - cx) ** 2 + (ys - cy) ** 2 <= RADIUS**2
+            frame[disk] = (95, 220, 228)
+            if name == "9":
+                frame[disk & (abs(ys - cy) <= RADIUS * 0.45)] = (4, 192, 242)
+            if name == "11":
+                # A red band off-centre leaves the centre white.
+                frame[disk & (xs > cx + RADIUS * 0.15)] = (20, 34, 210)
+
+    kind = GAME_KINDS["8-ball"]
+    settings = ShotSettings()
+    balls = find_balls(frame, settings)
+    direct = table_layout(frame, settings, kind, detections=balls)
+    trails = Trails(track_cue=True)
+    for i in range(3):
+        cue = trails.add(i / 30, balls)
+    tracked = table_layout(frame, settings, kind, detections=balls, cue=CueIdentity(cue))
+    for layout in (direct, tracked):
+        assert [ball["ball"] for ball in sorted(layout["balls"], key=lambda b: b["x"])] == names
 
 
 def test_a_cue_ball_with_tinted_edges_and_a_real_green_stripe():

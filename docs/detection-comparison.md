@@ -60,7 +60,31 @@ across the original frames. Original-pixel colour sampling gave the same label e
 straightening. The original-camera timings use 20 repeats per frame on the table PC while the test
 suite was running. Absolute timings across runs reflect different workloads.
 
-### Follow-up on ball identification
+### Cue and stripe verification on 8 December 2026
+
+The final classifier recognises white surfaces under warm light and discounts cue evidence
+when a bright coloured band is visible outside the centre. The live tracker uses the same
+surface evidence on each detected blob. On the original frames all five modes correctly
+labelled the 14 pocket-side cue observations and the six observations each of the 1 and 9.
+
+Six new original-camera frames recorded a separately confirmed layout. The cue was near the
+upper-left long rail, the 9 against the right cushion, and the 1 in open cloth in the lower
+right. Scoring used the previous empty-table reference and the same 13-pixel matching radius.
+
+| Mode | New confirmed labels correct | New annotated balls missed | New extra detections |
+| --- | ---: | ---: | ---: |
+| Full (1.0) | 18 / 18 | 0 | 3 |
+| Partial (0.7) | 15 / 15 | 3 | 0 |
+| Raw | 12 / 12 | 6 | 0 |
+| Tuned raw | 12 / 12 | 6 | 4 |
+| Full with original colour | 18 / 18 | 0 | 3 |
+
+The live tracking path was also run from a fresh start on each of the three occupied
+layouts. It identified the cue on the third frame of each and all 30 confirmed labels
+from then on were correct. All modes retained the correct cue label on six separate
+cue-only frames. Stationary accuracy here does not measure identity through a shot.
+
+### First correction for the solid yellow 1
 
 In the second original layout, the median BGR sample from the solid yellow 1 was about
 (0, 159, 255) on the first frame. Its better-lit half measured (0, 185, 255), closer to the
@@ -72,7 +96,7 @@ On the first frame of that layout, the cue and yellow 9 both had zero measured w
 Both appeared yellow near the pockets. The cue was missed as an identity on all 14 frames and
 the 9 on all six. A separate cue-only placement with a projected empty reference retained all
 six correct cue labels in every mode. Proxy label counts and the real straightened baseline
-also held steady. A second original placement with a confirmed yellow pair is still needed.
+also held steady. The later verification above includes a second confirmed yellow-pair placement.
 
 ## Historical fixture results
 
