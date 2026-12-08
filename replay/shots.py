@@ -12,10 +12,9 @@ shadow are not balls, so they never start or extend a shot. On every frame:
    scaled to the picture's, for the camera's exposure. Until the table is learnt: blobs whose colour stands
    out from the cloth around them (not from one cloth colour for the whole table: the lamp lights the cloth
    unevenly), away from the cloth's edge. Either way a blob must be ball-sized for this table and round or
-   oval; two or more balls touching make one blob, which is cut into its balls (`touching_balls`). An arm or
-   a cue reaching in is too big or too thin. A ball rolling fast is blurred into a streak along its way, too
-   long or too thin for a ball: such streaks are found apart from the balls, for the trails only (see
-   trails.py), and do not count for shots.
+   oval; two or more balls touching make one blob, which is cut into its balls (`touching_balls`). On a
+   calibrated table, a long, narrow strip of foreground can reveal a cue across the rail. A fast ball
+   blurs into a streak too long or thin for a ball. Streaks are used for trails (see trails.py).
 3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
    it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
@@ -58,6 +57,11 @@ SPLIT_PIECE = 0.3
 MAX_CLUSTER_BALLS = 22  # a full snooker set
 MIN_CLUSTER_COVERAGE = 0.7  # only keep a partial split if most of the patch can be explained by balls
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
+# The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
+CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
+CUE_LINE_GAP = 1.0  # multiples of the smallest ball diameter, to bridge changes in background contrast
+CUE_LINE_DISTANCE = 0.35  # candidate diameters from the centre to a shaft edge
+CUE_SHAFT_FILL = 0.55  # how much of a line sampled just inside the edge should be foreground
 # A ball rolling fast, blurred along its way (#40). The faster it rolls the longer and thinner its streak:
 # what stands out of it gets thinner as each spot sees the ball for less of the camera's exposure.
 STREAK_ACROSS = (0.5, 1.15)  # how wide a streak is across, in ball widths: not a cue, not an arm
@@ -166,9 +170,12 @@ def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
     return (squared >= s.contrast**2).astype(np.uint8) * 255
 
 
-def differs(small: Frame, table: TableArea, s: ShotSettings) -> np.ndarray | None:
+def differs(
+    small: Frame, table: TableArea, s: ShotSettings, *, across_rails: bool = False
+) -> np.ndarray | None:
     """Pixels where `small` differs from the empty table's picture by at least `differ`, on the part of the
-    `table` balls are looked for (255 there), once the empty table is lit as this picture is.
+    `table` balls are looked for (255 there), once the empty table is lit as this picture is. Use
+    `across_rails` to keep foreground outside the search area when looking for the rest of a cue shaft.
 
     The light on the table changes with daylight and the camera's exposure. These changes are usually
     smooth across the table, while a ball is small and sharp. Subtract the median difference in each
@@ -188,7 +195,8 @@ def differs(small: Frame, table: TableArea, s: ShotSettings) -> np.ndarray | Non
     median = cv2.medianBlur(encoded, size).astype(np.float32) - 128
     diff -= cv2.resize(median, (w, h), interpolation=cv2.INTER_LINEAR)
     squared = cv2.transform(diff * diff, np.ones((1, 3), np.float32))  # summed over L, a and b
-    return ((squared >= s.differ**2) & (table.search > 0)).astype(np.uint8) * 255
+    foreground = (squared >= s.differ**2).astype(np.uint8) * 255
+    return foreground if across_rails else cv2.bitwise_and(foreground, table.search)
 
 
 def touching_balls(blob: np.ndarray) -> list[np.ndarray]:
@@ -256,6 +264,47 @@ def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
     return None
 
 
+def along_cue(foreground: np.ndarray, centres: np.ndarray, widths: np.ndarray, smallest: float) -> np.ndarray:
+    """Find ball candidates centred on a long foreground edge, including a shaft crossing a rail."""
+    edges = cv2.Canny(foreground, 50, 100)
+    segments = cv2.HoughLinesP(
+        edges,
+        1,
+        np.pi / 180,
+        max(1, round(2 * smallest)),
+        # HoughLinesP measures along the horizontal or vertical axis. Check the actual length below.
+        minLineLength=max(1, round(CUE_LINE_LENGTH * smallest / np.sqrt(2))),
+        maxLineGap=max(1, round(CUE_LINE_GAP * smallest)),
+    )
+    if segments is None:
+        return np.zeros(len(centres), dtype=bool)
+    segments = segments.reshape(-1, 2, 2)
+    vectors = segments[:, 1] - segments[:, 0]
+    lengths = np.linalg.norm(vectors, axis=1)
+    long = lengths >= CUE_LINE_LENGTH * smallest
+    starts = segments[long, 0]
+    vectors, lengths = vectors[long], lengths[long]
+    along = vectors / lengths[:, None]
+    across = along[:, [1, 0]] * [-1, 1]
+    offsets = centres[:, None, :] - starts
+    projection = np.sum(offsets * along, axis=2)
+    distance = np.abs(np.sum(offsets * across, axis=2))
+    matches = (projection >= 0) & (projection <= lengths) & (distance <= CUE_LINE_DISTANCE * widths[:, None])
+    cue = np.zeros(len(centres), dtype=bool)
+    for k in np.flatnonzero(matches.any(axis=0)):
+        # Check for a narrow strip alongside the edge. A long edge from a hand or a group of
+        # balls can pass close to a ball centre too, but has more foreground farther from the edge.
+        offsets = smallest * np.array([-1.25, -0.5, 0.5, 1.25])
+        points = np.linspace(starts[k], starts[k] + vectors[k], round(lengths[k]))
+        xs, ys = np.rint(points[:, None] + offsets[:, None] * across[k]).astype(int).transpose(2, 0, 1)
+        fill = (
+            foreground[ys.clip(0, foreground.shape[0] - 1), xs.clip(0, foreground.shape[1] - 1)] > 0
+        ).mean(axis=0)
+        if max(fill[1:3]) >= CUE_SHAFT_FILL and max(fill[0], fill[3]) < CUE_SHAFT_FILL:
+            cue |= matches[:, k]
+    return cue
+
+
 def find_balls(
     frame: Frame, s: ShotSettings, table: TableArea | None = None, ball_width: float = 0.0
 ) -> Balls:
@@ -270,11 +319,13 @@ def find_balls(
         if table is None:
             return NO_BALLS
     cloth_width = table.box[2]
+    foreground = None
     if table.search is not None:
         # Whatever lies on the table: what differs from the empty table, its centre on the playing surface.
-        holes = differs(small, table, s)
-        if holes is None:
+        foreground = differs(small, table, s, across_rails=True)
+        if foreground is None:
             return Balls(NO_BALLS.centres, 0.0, picture_width=small.shape[1])
+        holes = cv2.bitwise_and(foreground, table.search)
         near_edge = table.centres == 0
     else:
         # Whatever lies on the table and stands out from the cloth around it, away from the cloth's edge.
@@ -388,11 +439,17 @@ def find_balls(
         centres.append((bx + xs.mean(), by + ys.mean()))
         widths.append(float(np.sqrt(4 * len(xs) / np.pi)))
         white.append(whiteness(hsv[by + ys, bx + xs]))
-    usual = float(np.median(widths)) if widths else 0.0
+    centres = np.array(centres).reshape(-1, 2)
+    widths = np.array(widths)
+    white = np.array(white)
+    if foreground is not None and len(centres):
+        keep = ~along_cue(foreground, centres, widths, smallest)
+        centres, widths, white = centres[keep], widths[keep], white[keep]
+    usual = float(np.median(widths)) if len(widths) else 0.0
     near_occlusion = frozenset(
         i
         for i, centre in enumerate(centres)
-        if any(cv2.pointPolygonTest(outline, centre, True) >= -usual * 1.5 for outline in occlusions)
+        if any(cv2.pointPolygonTest(outline, tuple(centre), True) >= -usual * 1.5 for outline in occlusions)
     )
     streaks, directions = [], []
     for bx, by, mask in others if usual or ball_width else ():
@@ -401,15 +458,14 @@ def find_balls(
         if direction is not None:
             streaks.append((bx + xs.mean(), by + ys.mean()))
             directions.append(direction)
-    positions = np.array(centres).reshape(-1, 2)
     in_pocket_zone = frozenset()
     if table.pocket_zone is not None:
-        x, y = np.rint(positions).astype(int).T
+        x, y = np.rint(centres).astype(int).T
         in_pocket_zone = frozenset(np.flatnonzero(table.pocket_zone[y, x]).tolist())
     return Balls(
-        positions,
+        centres,
         usual,
-        np.array(white),
+        white,
         hsv.shape[1],
         np.array(streaks).reshape(-1, 2),
         np.array(directions).reshape(-1, 2),
