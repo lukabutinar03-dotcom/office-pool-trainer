@@ -54,6 +54,7 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         assert client.post("/api/shots/saved/2").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"] == {
             "shot": 2,
+            "started_at": 0.0,
             "position": 0.0,
             "duration": 0.75,
             "saved_feeds": ["stroke", "table"],

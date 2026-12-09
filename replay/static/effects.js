@@ -24,7 +24,7 @@ const Effects = (() => {
     const out = [];
     const before = prev.shots.replay;
     const now = next.shots.replay;
-    if (now && (!before || before.shot !== now.shot || now.position < before.position)) out.push({ type: "replay" });
+    if (now && (!before || before.started_at !== now.started_at)) out.push({ type: "replay" });
 
     const pt = prev.table;
     const nt = next.table;
@@ -85,7 +85,7 @@ const Effects = (() => {
   }
 
   function unlock() {
-    if (audio) context();
+    context();
   }
 
   function roomEcho(ctx, seconds) {
@@ -386,7 +386,7 @@ const Effects = (() => {
 
   if (typeof document !== "undefined") {
     document.addEventListener("keydown", unlock);
-    document.addEventListener("pointerdown", unlock);
+    document.addEventListener("click", unlock);
   }
 
   return { changes, play, preload, restart, countUp, dropBall };
