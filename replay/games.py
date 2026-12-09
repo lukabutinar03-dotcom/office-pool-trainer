@@ -228,6 +228,8 @@ class Table:
             last = self._store.last_game()
             if last is None:
                 raise Refused("No game to play again yet.")
+            if self._was_tournament_game(last):
+                raise Refused("Start pending matches from the tournament bracket.")
             if last.kind not in GAME_KINDS:
                 raise Refused(f"{last.kind} isn't played here any more. Start a new game.")
             breaker = self._player_in(c.get("breaker"), last.players)
@@ -251,6 +253,7 @@ class Table:
             tournament = self._tournament()
             if tournament and advance(tournament, game.id, winner):
                 self._save_tournament(tournament)
+                self._store.set_setting("last_tournament_game", str(game.id))
             self._state = _State("idle")
             log.info("game %d ended, winner %s", game.id, winner)
             return True
@@ -292,6 +295,9 @@ class Table:
 
     def _tournament(self) -> dict | None:
         return json.loads(self._store.setting("tournament", "null"))
+
+    def _was_tournament_game(self, game: Game) -> bool:
+        return self._store.setting("last_tournament_game") == str(game.id)
 
     def _save_tournament(self, tournament: dict | None) -> None:
         self._store.set_setting("tournament", json.dumps(tournament))
@@ -496,6 +502,7 @@ class Table:
                 view["last"] = {
                     **self._game_view(last, names, now),
                     "winner": last.winner,
+                    "tournament_match": self._was_tournament_game(last),
                     "duration": round(last.ended_at - last.started_at),
                     "ago": round(max(0.0, now - last.ended_at)),
                     "all_time": list(self._store.wins(last.player1, last.player2, last.kind)),

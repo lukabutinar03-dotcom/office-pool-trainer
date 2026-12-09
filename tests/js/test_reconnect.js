@@ -73,4 +73,13 @@ function load(file, document, globals = {}) {
   assert.equal(run('view.version'), 5);
   run('show({ ...result, started: "different" })');
   assert.equal(reloads, 1);
+  run(`
+    const bracket = { ...result, version: 6, game_over: false, tournament: { kind: "8-ball" } };
+    show(bracket);
+    local = "cancel-tournament";
+    show({ ...bracket, settings: 3 });
+  `);
+  assert.equal(run('local'), 'cancel-tournament');
+  run('show({ ...bracket, version: 8, settings: 3, tournament: { kind: "9-ball" } })');
+  assert.equal(run('local'), null);
 }

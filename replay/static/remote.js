@@ -155,6 +155,7 @@ function show(next) {
   const changed = !view || next.version !== view.version || next.settings !== view.settings
     || next.game_over !== view.game_over;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
+  if (local === "cancel-tournament" && next.version !== view.version) local = null;
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
   if (typingName() && local === "add") {
@@ -237,6 +238,7 @@ function shotButtons() {
 
 function renderIdle(box, actions) {
   const last = view.last;
+  const canRematch = last && !last.tournament_match;
   if (view.game_over && last) {
     const winner = last.players.find((p) => p.id === last.winner);
     header(`${last.kind} · game over`, winner ? `${winner.name} won` : "No result");
@@ -250,7 +252,7 @@ function renderIdle(box, actions) {
   }
   if (view.tournament) renderTournament(box);
 
-  if (local === "rematch" && last) {
+  if (local === "rematch" && canRematch) {
     // 0003 point 5: same players, same game; the loser of the last game breaks unless they choose otherwise.
     const loser = last.players.find((p) => p.id !== last.winner && last.winner !== null);
     box.append(el("h2", { textContent: `Rematch · ${last.kind} · who breaks?` }));
@@ -275,7 +277,7 @@ function renderIdle(box, actions) {
       render();
     }, { disabled: view.players.length < 2 }));
   }
-  if (last) {
+  if (canRematch) {
     box.append(
       button(`Rematch · ${last.players[0].name} vs ${last.players[1].name}`, () => ((local = "rematch"), render()), {
         hint: last.kind,

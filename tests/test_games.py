@@ -120,6 +120,8 @@ def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
     assert table.view()["tournament"]["rounds"][0][0]["game"] == game_id
     ok(send(table, "end", winner=None))
     assert table.view()["tournament"]["rounds"][0][0] == opening
+    assert table.view()["last"]["tournament_match"]
+    assert not send(table, "rematch", breaker=first)["ok"]
 
     ok(send(table, "start_match", match=0, breaker=first))
     ok(send(table, "end", winner=second))
