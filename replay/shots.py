@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+from ball_colour import CUE_CORE, white_surface
 from frames import Frame
 from table_area import MAX_LIGHT_RATIO, TableArea, TableLock
 
@@ -128,6 +129,7 @@ class Balls:
     directions: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
     near_occlusion: frozenset[int] = frozenset()  # ball indices near a large obstruction from a cushion
     in_pocket_zone: frozenset[int] = frozenset()  # indices near a pocket, for shot motion
+    diameters: np.ndarray = field(default_factory=lambda: np.zeros(0))  # equal-area widths in the small image
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -141,12 +143,6 @@ def shrink(frame: Frame, width: int) -> Frame:
     if w <= width:
         return frame
     return cv2.resize(frame, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
-
-
-def whiteness(hsv: np.ndarray) -> float:
-    """How white some pixels are, 0 to 1: bright and without colour. The cue ball is the whitest ball."""
-    pixels = hsv.reshape(-1, 3).astype(np.float32) / 255
-    return float(np.mean(pixels[:, 2] * (1 - pixels[:, 1])))
 
 
 def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -306,13 +302,21 @@ def along_cue(foreground: np.ndarray, centres: np.ndarray, widths: np.ndarray, s
 
 
 def find_balls(
-    frame: Frame, s: ShotSettings, table: TableArea | None = None, ball_width: float = 0.0
+    frame: Frame,
+    s: ShotSettings,
+    table: TableArea | None = None,
+    ball_width: float = 0.0,
+    *,
+    local_scale: np.ndarray | None = None,
 ) -> Balls:
     """The balls on the cloth in one camera picture. `table` is the table locked in place (table_area.py);
     without it, or when it was learnt on a picture of another size, the table is the largest patch of cloth
     in this picture. Streaks are measured against the balls found in it, or against `ball_width` (pixels in
-    the small picture) when it has none."""
+    the small picture) when it has none. With `local_scale`, the diameter limits and the relative
+    sizes of touching pieces account for the local magnification at each blob in the small picture."""
     small = shrink(frame, s.width)
+    if local_scale is not None and local_scale.shape != small.shape[:2]:
+        raise ValueError("the local ball scale must fit the detection image")
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     if table is None or not table.fits(small):
         table = TableArea.of_frame(hsv, s)
@@ -339,8 +343,10 @@ def find_balls(
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
     pocket_min = min(s.pocket_ball_min * cloth_width, largest)
 
-    def ball_like(bw: float, bh: float, area: int, cushion_blob: np.ndarray | None = None) -> bool:
-        width = np.sqrt(4 * area / np.pi)  # of a circle with the same area
+    def ball_like(
+        bw: float, bh: float, area: int, scale: float, cushion_blob: np.ndarray | None = None
+    ) -> bool:
+        width = np.sqrt(4 * area / np.pi) / scale  # equal-area diameter at the reference scale
         if not smallest <= width <= largest:
             return False
         if cushion_blob is not None and area < s.roundness * bw * bh:
@@ -388,23 +394,26 @@ def find_balls(
             change = np.median(current - table.empty_lab[rows, columns], axis=(0, 1))
             if change[0] > -s.differ and np.linalg.norm(change[1:]) < 2 * s.differ:
                 continue
+        scale = 1.0 if local_scale is None else float(local_scale[y, x])
         width = np.sqrt(4 * area / np.pi)
+        reference_width = width / scale
         cushion_blob = mask if table.from_edge[y, x] <= width else None
-        ok = ball_like(bw, bh, area, cushion_blob)
-        if ok and not pocket_size_ok(bx, by, mask, width):
+        ok = ball_like(bw, bh, area, scale, cushion_blob)
+        if ok and not pocket_size_ok(bx, by, mask, reference_width):
             continue
         parts = []
-        if np.sqrt(2) * smallest <= width <= np.sqrt(SPLIT_MOST) * largest:
+        if np.sqrt(2) * smallest <= reference_width <= np.sqrt(SPLIT_MOST) * largest:
             parts = touching_balls(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT))
             if not 2 <= len(parts) <= SPLIT_MOST or not all(
-                ball_like(*cv2.boundingRect(part)[2:], int(part.sum())) for part in parts
+                ball_like(*cv2.boundingRect(part)[2:], int(part.sum()), scale) for part in parts
             ):
                 parts = []
-        blobs.append((bx, by, mask, width, ok, parts))
-    single = [width for _, _, _, width, ok, parts in blobs if ok and not parts]
-    usual = float(np.median(single)) if single else ball_width
+        blobs.append((bx, by, mask, reference_width, ok, parts, scale))
+    single = [width for _, _, _, width, ok, parts, _ in blobs if ok and not parts]
+    fallback = ball_width if local_scale is None else 0.0
+    usual = float(np.median(single)) if single else fallback
     balls, others = [], []
-    for bx, by, mask, width, ok, parts in blobs:
+    for bx, by, mask, width, ok, parts, scale in blobs:
         if (
             not parts
             and width >= max(np.sqrt(2) * smallest, 1.35 * usual)
@@ -412,12 +421,12 @@ def find_balls(
         ):
             bh, bw = mask.shape
             region = np.s_[by : by + bh, bx : bx + bw]
-            candidates = crowded_balls(mask, raw[region], small[region], smallest, usual)
+            candidates = crowded_balls(mask, raw[region], small[region], smallest * scale, usual * scale)
             covered = 0
             for part in candidates:
                 area = int(part.sum())
-                part_width = np.sqrt(4 * area / np.pi)
-                if ball_like(*cv2.boundingRect(part)[2:], area) and (
+                part_width = np.sqrt(4 * area / np.pi) / scale
+                if ball_like(*cv2.boundingRect(part)[2:], area, scale) and (
                     not usual or abs(part_width / usual - 1) <= SPLIT_PIECE
                 ):
                     parts.append(part)
@@ -429,7 +438,7 @@ def find_balls(
         if parts:
             kept_parts = []
             for part in parts:
-                part_width = np.sqrt(4 * int(part.sum()) / np.pi)
+                part_width = np.sqrt(4 * int(part.sum()) / np.pi) / scale
                 if pocket_size_ok(bx - 1, by - 1, part, part_width):
                     kept_parts.append((part, part_width))
             if not usual or all(abs(part_width / usual - 1) <= SPLIT_PIECE for _, part_width in kept_parts):
@@ -437,14 +446,20 @@ def find_balls(
                 continue
         if ok:
             balls.append((bx, by, mask))
-        elif max(mask.shape) <= STREAK_LONGEST * largest:
+        elif max(mask.shape) <= STREAK_LONGEST * largest * scale:
             others.append((bx, by, mask))  # maybe a ball's streak
     centres, widths, white = [], [], []
     for bx, by, mask in balls:
         ys, xs = np.nonzero(mask)
         centres.append((bx + xs.mean(), by + ys.mean()))
         widths.append(float(np.sqrt(4 * len(xs) / np.pi)))
-        white.append(whiteness(hsv[by + ys, bx + xs]))
+        core = (xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2 <= (CUE_CORE * widths[-1]) ** 2
+        pixels = small[by + ys, bx + xs]
+        surface, cue_centre = white_surface(pixels, core)
+        # The dimmest RGB channel gives the original brightness-weighted neutral
+        # score. It can still seed a tentative track when only part is white.
+        neutral = pixels.min(axis=1).mean() / 255
+        white.append(max(neutral, (float(surface.mean()) + cue_centre) / 2))
     centres = np.array(centres).reshape(-1, 2)
     widths = np.array(widths)
     white = np.array(white)
@@ -477,6 +492,7 @@ def find_balls(
         np.array(directions).reshape(-1, 2),
         near_occlusion=near_occlusion,
         in_pocket_zone=in_pocket_zone,
+        diameters=widths,
     )
 
 

@@ -58,3 +58,5 @@ side of the crop (its corners show a little more of the floor). The table PC run
   cushions stay rounder and sharper. `1` (the default) makes straight lines straight.
 - It costs about 5 ms a frame (1080p camera, the crop above), and the straightened picture is larger
   (about 1600x930), so JPEG takes a few ms more.
+
+See [Comparing fisheye detection](detection-comparison.md) for the offline detection and colour benchmark.
