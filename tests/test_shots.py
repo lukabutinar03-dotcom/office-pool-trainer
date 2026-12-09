@@ -109,6 +109,20 @@ def test_balls_stretched_into_ovals_are_found():
     assert found == [(80, 150), (150, 120), (350, 250), (420, 100), (440, 300)]
 
 
+def test_local_scale_accepts_a_small_ball_only_where_the_lens_compresses_it():
+    frame = table()
+    cv2.circle(frame, (65, 150), 3, WHITE, -1)
+    cv2.circle(frame, (250, 150), 3, WHITE, -1)
+    scale = np.ones((H, W), np.float32)
+    scale[:, :100] = 0.65
+    settings = ShotSettings()
+
+    assert len(find_balls(frame, settings)) == 0
+    balls = find_balls(frame, settings, local_scale=scale)
+    np.testing.assert_allclose(balls.centres, [[65, 150]])
+    assert balls.diameters[0] == balls.width < 7
+
+
 def test_pockets_rails_people_and_arms_are_not_balls():
     frame = table(arm=200, cue=150, person=100, shadow=300)
     assert len(find_balls(frame, ShotSettings())) == 0

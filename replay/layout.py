@@ -19,10 +19,13 @@ answer is small and the screen can scale it to fit. Colours are measured on the 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import repeat
 
 import cv2
 import numpy as np
+from ball_colour import CUE_CORE, WHITE_VALUE, white_surface
 from frames import Frame
 from game_kinds import BallType, GameKind
 from shots import Balls, ShotSettings, find_balls, shrink
@@ -30,11 +33,8 @@ from table_area import TableArea
 
 OUTLINE_DETAIL = 0.005  # how closely the cloth's outline follows its edge, as a share of its length
 BALL_CORE = 0.42  # fraction of a ball's width used as the sampling radius
-CUE_CORE = 0.18  # smaller radius to check the cue ball's centre when its edge is discoloured
 CUE_CORE_WHITE = 0.65
 CUE_MIN_WHITE = 0.45  # require white beyond the centre as well, so a small highlight cannot decide
-WHITE_SATURATION = 70  # 0-255: a pixel this grey or greyer ...
-WHITE_VALUE = 150  # ... and this bright or brighter is white
 COLOURED_LEAST = 0.15  # the least share of coloured pixels that gives a ball its colour (else it is white)
 # How much of a ball the camera sees white, by pattern.
 WHITE_SHARE = {"cue": 0.95, "stripe": 0.5, "solid": 0.05}
@@ -69,7 +69,7 @@ def css_to_bgr(colour: str) -> np.ndarray:
 
 
 def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.ndarray, float, float]:
-    """A ball's colour (BGR) and its white share over the sample and in its centre."""
+    """A ball's colour (BGR), white surface share and evidence for a white cue centre."""
     h, w = frame.shape[:2]
     x0, x1 = max(0, int(x - radius)), min(w, int(x + radius) + 2)
     y0, y1 = max(0, int(y - radius)), min(h, int(y + radius) + 2)
@@ -77,15 +77,33 @@ def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.nd
     distance = (xs - x) ** 2 + (ys - y) ** 2
     sample = distance <= radius**2
     pixels = frame[y0:y1, x0:x1][sample]
+    return measure_pixels(pixels, distance[sample], radius)
+
+
+def measure_pixels(
+    pixels: np.ndarray, distance_squared: np.ndarray, radius: float
+) -> tuple[np.ndarray, float, float]:
+    """Measure pigment, white surface share and cue evidence from the selected BGR pixels."""
     if not len(pixels):
         return np.zeros(3), 0.0, 0.0
-    hsv = cv2.cvtColor(pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    white = (hsv[:, 1] <= WHITE_SATURATION) & (hsv[:, 2] >= WHITE_VALUE)
+    white, cue_centre = white_surface(pixels, distance_squared <= (radius * CUE_CORE / BALL_CORE) ** 2)
     share = float(white.mean())
     coloured = pixels[~white]
-    colour = np.median(coloured if len(coloured) >= COLOURED_LEAST * len(pixels) else pixels, axis=0)
-    core = white[distance[sample] <= (radius * CUE_CORE / BALL_CORE) ** 2]
-    return colour, share, float(core.mean()) if core.size else 0.0
+    has_pigment = len(coloured) >= COLOURED_LEAST * len(pixels)
+    if has_pigment and share >= COLOURED_LEAST:
+        # A stripe at a rail can include more dark background than band.
+        # Keep a bright band when it covers a substantial part of the sample.
+        band = coloured[coloured.max(axis=1) >= WHITE_VALUE]
+        if len(band) >= COLOURED_LEAST * len(pixels):
+            coloured = band
+    colour = np.median(coloured if has_pigment else pixels, axis=0)
+    if has_pigment and colour.max() >= WHITE_VALUE:
+        # Shadows shift bright pigments towards darker neighbours in the palette.
+        # Sample the better-lit half after removing white highlights. Dark balls
+        # keep their median so reflections do not determine their colour.
+        brightness = coloured.sum(axis=1)
+        colour = np.median(coloured[brightness >= np.median(brightness)], axis=0)
+    return colour, share, cue_centre
 
 
 def pattern(ball: BallType) -> str:
@@ -128,6 +146,22 @@ def tell_balls(
                 if cue.index is not None:
                     told[cue.index] = ball
                     left[j] -= 1
+    cue_index = cue.index if cue is not None and cue.index is not None else -1
+    # Several warm stripes can be equally close to the same palette colour.
+    # Require a meaningful lead before giving a unique stripe to either one.
+    for j, ball in enumerate(types):
+        if ball.stripe:
+            column = costs[:, j].copy()
+            if cue_index >= 0:
+                column[cue_index] = np.inf
+            first, second = np.argsort(column)[:2] if len(column) >= 2 else (-1, -1)
+            if (
+                first >= 0
+                and column[second] <= FARTHEST
+                and whites[[first, second]].min() >= CUE_MIN_WHITE
+                and column[second] - column[first] < 0.15
+            ):
+                costs[:, j] = np.inf
     for i, j in zip(*np.unravel_index(np.argsort(costs, axis=None), costs.shape), strict=True):
         if costs[i, j] > FARTHEST:
             break
@@ -148,17 +182,33 @@ def cloth_layout(small: Frame, table: TableArea) -> dict:
 
 
 def ball_layout(
-    frame: Frame, balls: Balls, small_width: int, kind: GameKind | None, *, cue: CueIdentity | None = None
+    frame: Frame,
+    balls: Balls,
+    small_width: int,
+    kind: GameKind | None,
+    *,
+    measure: Callable[[Frame, float, float, float], tuple[np.ndarray, float, float]] = measure_ball,
+    individual_diameters: bool = False,
+    cue: CueIdentity | None = None,
 ) -> tuple[list[dict], list[str]]:
     """Each ball found, with its measured colour and, given a kind of game, which ball it is; and the balls of
-    that kind's set not found."""
+    that kind's set not found. Use `individual_diameters` to sample with each detected diameter."""
     scale = frame.shape[1] / small_width  # small picture to full picture
+    widths = balls.diameters if individual_diameters else repeat(balls.width, len(balls))
     measured = [
-        measure_ball(frame, x * scale, y * scale, BALL_CORE * balls.width * scale) for x, y in balls.centres
+        measure(frame, x * scale, y * scale, BALL_CORE * width * scale)
+        for (x, y), width in zip(balls.centres, widths, strict=True)
     ]
     colours = np.array([colour for colour, _, _ in measured]).reshape(-1, 3)
     whites = np.array([white for _, white, _ in measured])
     core_whites = np.array([core for _, _, core in measured])
+    if cue is None and kind is not None and balls.whiteness.shape == core_whites.shape:
+        # A sampling circle may include the cushion. When the detected blob and
+        # the full-resolution centre agree on a single cue, reserve its identity
+        # before matching pigment colours. A live track always takes precedence.
+        candidates = np.flatnonzero((balls.whiteness >= 0.6) & (core_whites >= 0.5))
+        if len(candidates) == 1:
+            cue = CueIdentity(int(candidates[0]))
     told, missing = (
         tell_balls(colours, whites, kind, core_whites, cue=cue)
         if kind is not None
