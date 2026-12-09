@@ -108,6 +108,12 @@ their current run (break in snooker). If the app missed a shot or saw one that w
 right and starts a fresh run for the player taking over (see
 [decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
 
+**Tournaments.** With the table free, tap *New tournament* on the remote, choose the game and select
+2 to 16 existing players. The app draws a single-elimination bracket and assigns byes as needed.
+Start any pending match in the current round and use the normal scoring and *End game* controls.
+The table screen shows the pairings, results and eventual winner. Choosing *No result* makes that
+match available to play again. The bracket and any match in progress survive an app restart.
+
 **Sound and animations.** The screen marks what just happened with a short animation: a ball drops past the
 score after a pot, the player's box flashes red after a foul, the player now at the table lights up green, the
 picture fades in when a replay starts, and the winner's name grows in at the end. The sound switch at the top of

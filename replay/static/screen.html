@@ -66,6 +66,7 @@
     <!-- Under the table (decision record 0003): the QR code and last result when the table is free, the
          set-up, the players, today's tally and the clock during a game, the result after it. Drawn by screen.js. -->
     <section id="strip" aria-live="polite"></section>
+    <section id="tournament" aria-label="Tournament bracket" tabindex="0" hidden></section>
     <section class="panel" id="side" hidden>
       <img alt="">
       <p class="message"></p>
@@ -74,6 +75,7 @@
   </main>
   <p id="offline" hidden>Reconnecting…</p>
   <script src="/static/effects.js"></script>
+  <script src="/static/tournament.js"></script>
   <script src="/static/screen.js"></script>
 </body>
 </html>

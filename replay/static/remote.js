@@ -155,6 +155,7 @@ function show(next) {
   const changed = !view || next.version !== view.version || next.settings !== view.settings
     || next.game_over !== view.game_over;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
+  if (local === "cancel-tournament" && next.version !== view.version) local = null;
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
   if (typingName() && local === "add") {
@@ -237,6 +238,7 @@ function shotButtons() {
 
 function renderIdle(box, actions) {
   const last = view.last;
+  const canRematch = last && !last.tournament_match;
   if (view.game_over && last) {
     const winner = last.players.find((p) => p.id === last.winner);
     header(`${last.kind} · game over`, winner ? `${winner.name} won` : "No result");
@@ -244,7 +246,13 @@ function renderIdle(box, actions) {
     header("Table's free", "Play a game");
   }
 
-  if (local === "rematch" && last) {
+  if (local === "tournament" && (!view.tournament || view.tournament.winner !== null)) {
+    renderDraw(box, actions);
+    return;
+  }
+  if (view.tournament) renderTournament(box);
+
+  if (local === "rematch" && canRematch) {
     // 0003 point 5: same players, same game; the loser of the last game breaks unless they choose otherwise.
     const loser = last.players.find((p) => p.id !== last.winner && last.winner !== null);
     box.append(el("h2", { textContent: `Rematch · ${last.kind} · who breaks?` }));
@@ -261,7 +269,15 @@ function renderIdle(box, actions) {
   }
 
   actions.append(button("Start game", () => send("new_game"), { cls: "go" }));
-  if (last) {
+  if (!view.tournament || view.tournament.winner !== null) {
+    actions.append(button("New tournament", () => {
+      tournamentPicks.clear();
+      tournamentKind = view.kinds[0];
+      local = "tournament";
+      render();
+    }, { disabled: view.players.length < 2 }));
+  }
+  if (canRematch) {
     box.append(
       button(`Rematch · ${last.players[0].name} vs ${last.players[1].name}`, () => ((local = "rematch"), render()), {
         hint: last.kind,
@@ -269,6 +285,62 @@ function renderIdle(box, actions) {
     );
   }
   box.append(shotButtons());
+}
+
+const tournamentPicks = new Set();
+let tournamentKind;
+
+function renderDraw(box, actions) {
+  header("Tournament", "Draw pairings");
+  const kind = el("select", { "aria-label": "Game type" });
+  for (const value of view.kinds) kind.append(el("option", { value, textContent: value }));
+  kind.value = tournamentKind;
+  kind.addEventListener("change", () => { tournamentKind = kind.value; });
+  box.append(kind, el("p", { textContent: "Pick 2 to 16 players for a single-elimination draw." }));
+  const submit = button("Draw pairings", () => {
+    send("draw_tournament", { kind: tournamentKind, players: [...tournamentPicks] });
+  }, { cls: "go", disabled: tournamentPicks.size < 2 });
+  const players = el("div", { className: "tournament-picks" });
+  for (const player of view.players) {
+    const pick = el("input", { type: "checkbox", checked: tournamentPicks.has(player.id) });
+    pick.addEventListener("change", () => {
+      if (pick.checked && tournamentPicks.size === 16) pick.checked = false;
+      if (pick.checked) tournamentPicks.add(player.id);
+      else tournamentPicks.delete(player.id);
+      submit.disabled = tournamentPicks.size < 2;
+    });
+    players.append(el("label", {}, pick, player.name));
+  }
+  box.append(players);
+  actions.append(button("Back", () => { local = null; render(); }), submit);
+}
+
+function renderTournament(box) {
+  const tournament = view.tournament;
+  const section = el("section", { className: "tournament" });
+  drawBracket(section, tournament, view.players, view.game?.id);
+  if (tournament.winner !== null) {
+    section.append(button("Dismiss bracket", () => send("clear_tournament")));
+  } else {
+    const matches = tournament.rounds.at(-1);
+    for (const [index, match] of matches.entries()) {
+      if (match.winner !== null || match.game !== null) continue;
+      const [first, second] = match.players;
+      section.append(button(`Start ${nameOf(first)} vs ${nameOf(second)}`, () => {
+        send("start_match", { match: index, breaker: first });
+      }, { hint: `${nameOf(first)} breaks`, key: `tournament-match-${index}` }));
+    }
+    if (local === "cancel-tournament") {
+      section.append(
+        el("p", { textContent: "Clear this tournament bracket? Played games stay in the results." }),
+        button("Keep tournament", () => { local = null; render(); }),
+        button("Clear bracket", () => send("clear_tournament")),
+      );
+    } else {
+      section.append(button("Cancel tournament", () => { local = "cancel-tournament"; render(); }));
+    }
+  }
+  box.append(section);
 }
 
 function renderSetup(box, actions) {

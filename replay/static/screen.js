@@ -454,6 +454,8 @@ function overStrip(t) {
   );
 }
 
+let bracketKey;
+
 function renderStrip(status) {
   const t = status.table;
   const { elapsed, ...game } = t.game || {};
@@ -466,6 +468,13 @@ function renderStrip(status) {
     else if (t.game_over && t.last) content = overStrip(t);
     else content = freeStrip(t, status);
     strip.replaceChildren(content);
+  }
+  const nextBracketKey = JSON.stringify([t.tournament, game.id]);
+  if (nextBracketKey !== bracketKey) {
+    bracketKey = nextBracketKey;
+    const bracket = $("#tournament");
+    bracket.hidden = !t.tournament;
+    if (t.tournament) drawBracket(bracket, t.tournament, t.players, t.game?.id);
   }
   const clock = strip.querySelector('[data-clock="game"]');
   if (clock && t.game) clock.textContent = minutes(t.game.elapsed);

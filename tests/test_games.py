@@ -102,6 +102,49 @@ def start(table: Table, *names: str, kind: str = "8-ball") -> list[int]:
     return players
 
 
+def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
+    ok(send(table, "new_game"))
+    players = add_players(table, "Ana", "Bor", "Cene")
+    ok(send(table, "cancel"))
+    ok(send(table, "draw_tournament", kind="9-ball", players=players))
+    opening, bye = table.view()["tournament"]["rounds"][0]
+    assert bye["winner"] == bye["players"][0]
+    assert set(opening["players"] + [bye["winner"]]) == set(players)
+
+    first, second = opening["players"]
+    version = table.version
+    ok(send(table, "start_match", match=0, breaker=first))
+    assert send(table, "start_match", version=version, match=0, breaker=first)["conflict"]
+    game_id = table.view()["game"]["id"]
+    table = Table(store, clock=clock)
+    assert table.view()["tournament"]["rounds"][0][0]["game"] == game_id
+    ok(send(table, "end", winner=None))
+    assert table.view()["tournament"]["rounds"][0][0] == opening
+    assert table.view()["last"]["tournament_match"]
+    assert not send(table, "rematch", breaker=first)["ok"]
+
+    ok(send(table, "start_match", match=0, breaker=first))
+    ok(send(table, "end", winner=second))
+    final = table.view()["tournament"]["rounds"][1][0]
+    assert final["players"] == [second, bye["winner"]]
+    ok(send(table, "start_match", match=0, breaker=second))
+    ok(send(table, "end", winner=second))
+    assert table.view()["tournament"]["winner"] == second
+    assert store.last_game().winner == second
+
+
+def test_tournament_rejects_duplicate_entrants_and_cancel_clears_draw(table):
+    ok(send(table, "new_game"))
+    first, second = add_players(table, "Ana", "Bor")
+    ok(send(table, "cancel"))
+    assert not send(table, "draw_tournament", kind="8-ball", players=[first, first])["ok"]
+    assert table.view()["tournament"] is None
+    ok(send(table, "draw_tournament", kind="8-ball", players=[first, second]))
+    assert not send(table, "draw_tournament", kind="8-ball", players=[first, second])["ok"]
+    ok(send(table, "clear_tournament"))
+    assert table.view()["tournament"] is None
+
+
 def test_a_whole_game_from_the_remote(table, clock):
     view = table.view()
     assert view["state"] == "idle" and view["game"] is None and view["last"] is None
