@@ -604,7 +604,35 @@ async function openSavedReplays() {
           button.disabled = false;
         }
       });
-      item.append(button);
+      const download = document.createElement("button");
+      download.type = "button";
+      download.textContent = "Export MP4";
+      download.setAttribute("aria-label", `Export replay #${replay.id} as MP4`);
+      download.addEventListener("click", async () => {
+        download.disabled = true;
+        download.textContent = "Exporting…";
+        message.textContent = "";
+        try {
+          const result = await fetch(`/api/shots/saved/${replay.id}/export`);
+          if (result.status === 404) {
+            item.remove();
+            message.textContent = "That replay is no longer available.";
+            return;
+          }
+          if (!result.ok) throw new Error();
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(await result.blob());
+          link.download = `shot-${replay.id}.mp4`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        } catch {
+          message.textContent = "Could not export this replay. Try again.";
+        } finally {
+          download.disabled = false;
+          download.textContent = "Export MP4";
+        }
+      });
+      item.append(button, download);
       list.append(item);
     }
   } catch {

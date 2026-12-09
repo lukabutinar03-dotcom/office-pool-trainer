@@ -12,6 +12,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Download any saved replay as an MP4 from the table screen, including both recorded camera views.
 - **Saved replays** on the table screen (#74). Every detected shot is saved automatically under `--data`.
   The latest 100 replays stay playable after a restart. Saving another replay removes the oldest one.
 - Virtual table on the screen (button *Virtual table*, key `v`): a drawing of the table with the balls the
