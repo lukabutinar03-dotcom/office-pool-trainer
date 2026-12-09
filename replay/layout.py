@@ -146,6 +146,22 @@ def tell_balls(
                 if cue.index is not None:
                     told[cue.index] = ball
                     left[j] -= 1
+    cue_index = cue.index if cue is not None and cue.index is not None else -1
+    # Several warm stripes can be equally close to the same palette colour.
+    # Require a meaningful lead before giving a unique stripe to either one.
+    for j, ball in enumerate(types):
+        if ball.stripe:
+            column = costs[:, j].copy()
+            if cue_index >= 0:
+                column[cue_index] = np.inf
+            first, second = np.argsort(column)[:2] if len(column) >= 2 else (-1, -1)
+            if (
+                first >= 0
+                and column[second] <= FARTHEST
+                and whites[[first, second]].min() >= CUE_MIN_WHITE
+                and column[second] - column[first] < 0.15
+            ):
+                costs[:, j] = np.inf
     for i, j in zip(*np.unravel_index(np.argsort(costs, axis=None), costs.shape), strict=True):
         if costs[i, j] > FARTHEST:
             break

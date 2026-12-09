@@ -236,12 +236,12 @@ class TableArea:
 def without_balls(empty: np.ndarray, surface: np.ndarray, s: ShotSettings) -> tuple[np.ndarray, int]:
     """The empty table's picture (BGR) with any ball left lying on the playing surface filled in with the
     cloth around it, and how many pixels were filled. A ball is what stands out by `s.contrast` from the
-    median colour of a square `s.surround` wide; within a ball's width of the `surface`'s edge (its four
+    median colour of a square wider than two balls; within a ball's width of the `surface`'s edge (its four
     corners) nothing is filled. There the cushions and the pockets' jaws stand out too, and painting out a
     ball over a cushion's face left spots that were found as balls once the table was clear (tried on clips
     from the table)."""
     h, w = empty.shape[:2]
-    size = max(3, round(s.surround * w) // 2 * 2 + 1)  # odd, as medianBlur needs
+    size = max(3, round(max(s.surround, 2.25 * s.ball_max) * w) // 2 * 2 + 1)  # odd, as medianBlur needs
     around = cv2.medianBlur(empty, size)
     diff = cv2.absdiff(cv2.cvtColor(empty, cv2.COLOR_BGR2LAB), cv2.cvtColor(around, cv2.COLOR_BGR2LAB))
     squared = np.sum(diff.astype(np.float32) ** 2, axis=2)
@@ -481,6 +481,7 @@ class TableLock:
     def __init__(self, settings: ShotSettings, path: Path | None = None, camera: str = ""):
         self.path = path
         self.camera = camera
+        self._settings = settings
         self._learner = TableLearner(settings)
         self._learning_brighter = False
         self.area: TableArea | None = self._load()
@@ -515,6 +516,7 @@ class TableLock:
                     self.path,
                 )
                 return None
+            empty, _ = without_balls(empty, np.asarray(data["outline"], dtype=np.float32), self._settings)
             area = TableArea.from_json(data, empty)
             if area.search is None:
                 raise ValueError("the empty table's picture is not the table's size")

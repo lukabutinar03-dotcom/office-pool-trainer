@@ -98,6 +98,19 @@ the 9 on all six. A separate cue-only placement with a projected empty reference
 six correct cue labels in every mode. Proxy label counts and the real straightened baseline
 also held steady. The later verification above includes a second confirmed yellow-pair placement.
 
+## Live-play follow-up on 9 December 2026
+
+A replay of 932 frames covering about 100 seconds exposed two issues. An artefact in the
+saved empty-table reference merged four separate balls into one foreground region. Cleaning
+the interior of the saved reference when loading it recovered all four balls in each of the
+40 opening frames. Total detections went from 10 or 11 to 14 or 15 of the 15 visible balls,
+with zero extra detections there. The saved calibration files are left untouched.
+
+Between 26 and 32 seconds, two stationary stripes alternated as the reported 9. The classifier
+now withholds the number when multiple stripe candidates have near-equal colour and pattern
+scores. It withheld the 9 throughout that interval. Identifying which physical stripe is the
+9 in that crowded scene remains unverified.
+
 ## Historical fixture results
 
 The repository's real empty-table and cushion captures are already straightened and reduced to

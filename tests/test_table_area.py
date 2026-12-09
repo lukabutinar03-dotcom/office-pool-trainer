@@ -520,3 +520,19 @@ def test_live_calibration_recovers_when_the_table_stays_brighter(tmp_path):
     reloaded = TableLock(settings, path, CAMERA).area
     assert reloaded is not None
     assert len(find_balls(occupied, settings, reloaded)) == 12
+
+
+def test_saved_reference_has_a_blurred_ball_removed_from_open_cloth(tmp_path):
+    area = empty_table()
+    empty = area.empty.copy()
+    center = (W // 2, H // 2)
+    cv2.circle(empty, center, 15, RED, -1)
+    empty = cv2.GaussianBlur(empty, (11, 11), 0)
+    path = tmp_path / "table.json"
+    assert cv2.imwrite(str(tmp_path / "table-empty.png"), empty)
+    path.write_text(json.dumps(area.to_json(CAMERA, "table-empty.png")), encoding="utf-8")
+    lock = TableLock.from_file(ShotSettings(), path)
+    assert lock.area is not None
+    x, y = center
+    np.testing.assert_allclose(lock.area.empty[y, x], area.empty[y, x], atol=8)
+    np.testing.assert_array_equal(cv2.imread(str(tmp_path / "table-empty.png")), empty)

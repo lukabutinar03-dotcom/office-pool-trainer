@@ -187,3 +187,11 @@ def test_no_table_in_the_picture():
 
 def test_hex_colour_is_rgb():
     assert hex_colour(np.array([255, 128, 0])) == "#0080ff"
+
+
+def test_nearly_identical_stripes_do_not_trade_the_same_number():
+    colours = np.array([css_to_bgr("#edbf0a"), css_to_bgr("#eebf0a")])
+    for order in (colours, colours[::-1]):
+        told, missing = tell_balls(order, np.array([0.51, 0.51]), GAME_KINDS["8-ball"])
+        assert "9" in missing
+        assert all(ball is None or ball.name != "9" for ball in told)
