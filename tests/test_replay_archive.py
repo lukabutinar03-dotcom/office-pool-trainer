@@ -3,6 +3,7 @@ import sqlite3
 import threading
 from contextlib import closing
 
+import av
 import cv2
 import numpy as np
 import pytest
@@ -102,6 +103,8 @@ def test_export_downloads_timed_video_without_starting_playback(tmp_path, with_s
     assert client.get("/api/status").json()["shots"]["replay"] is None
     path = tmp_path / "download.mp4"
     path.write_bytes(response.content)
+    with av.open(str(path)) as container:
+        assert container.streams.video[0].codec_context.name == "h264"
     video = cv2.VideoCapture(str(path))
     try:
         assert video.get(cv2.CAP_PROP_FPS) == 30
