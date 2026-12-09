@@ -40,6 +40,7 @@ of it; views count settings changes apart, in `settings`.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -52,11 +53,14 @@ from game_kinds import GAME_KINDS, KINDS, GameKind, game_kind
 from score import FOUL_KINDS, Score, score
 from shots import Shot
 from store import Game, Store, Tap
+from tournament import advance, draw
 
 log = logging.getLogger(__name__)
 
 GAME_OVER_SECONDS = 20.0
 VERSIONED = frozenset({"new_game", "kind", "pick", "breaker", "start", "cancel", "end", "rematch", "swap"})
+TOURNAMENT_ACTIONS = frozenset({"draw_tournament", "start_match", "clear_tournament"})
+VERSIONED |= TOURNAMENT_ACTIONS
 SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"})
 ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip", "sound"}
 REFUSED_IN = {"idle": "No game is on.", "setup": "A game is being set up.", "playing": "A game is on."}
@@ -204,6 +208,8 @@ class Table:
     def _apply(self, action: str, c: dict, now: float) -> bool:
         """Do one command. Returns whether the state changed. Raises Refused before writing anything."""
         s = self._state
+        if action in TOURNAMENT_ACTIONS:
+            return self._tournament_command(action, c, now)
         if action == "replay":
             if self._shots is None or not self._shots.replay_last():
                 raise Refused("No shot to replay yet.")
@@ -242,6 +248,9 @@ class Table:
             if winner is not None:
                 winner = self._player_in(winner, game.players)
             self._store.end_game(game.id, winner, now)
+            tournament = self._tournament()
+            if tournament and advance(tournament, game.id, winner):
+                self._save_tournament(tournament)
             self._state = _State("idle")
             log.info("game %d ended, winner %s", game.id, winner)
             return True
@@ -279,6 +288,48 @@ class Table:
             game = self._store.start_game(setup.kind, *setup.picked, setup.breaker, now)
             self._state = _State("playing", game=game)
             log.info("game %d started: %s", game.id, setup.kind)
+        return True
+
+    def _tournament(self) -> dict | None:
+        return json.loads(self._store.setting("tournament", "null"))
+
+    def _save_tournament(self, tournament: dict | None) -> None:
+        self._store.set_setting("tournament", json.dumps(tournament))
+
+    def _tournament_command(self, action: str, command: dict, now: float) -> bool:
+        self._need("idle")
+        tournament = self._tournament()
+        if action == "draw_tournament":
+            if tournament and tournament["winner"] is None:
+                raise Refused("Finish or cancel the current tournament first.")
+            entrants = command.get("players")
+            if not isinstance(entrants, list) or not 2 <= len(entrants) <= 16:
+                raise Refused("Pick 2 to 16 players.")
+            players = [self._existing_player(player) for player in entrants]
+            if len(set(players)) != len(players):
+                raise Refused("Pick each player once.")
+            kind = command.get("kind")
+            if not isinstance(kind, str) or kind not in GAME_KINDS:
+                raise Refused("Unknown game.")
+            self._save_tournament(draw(kind, players))
+        elif action == "clear_tournament":
+            self._save_tournament(None)
+        else:
+            if not tournament or tournament["winner"] is not None:
+                raise Refused("No tournament match is ready.")
+            matches = tournament["rounds"][-1]
+            index = command.get("match")
+            if type(index) is not int or not 0 <= index < len(matches):
+                raise Refused("Unknown match.")
+            match = matches[index]
+            if match["winner"] is not None or match["game"] is not None:
+                raise Refused("This match is already decided or in progress.")
+            first, second = match["players"]
+            breaker = self._player_in(command.get("breaker"), (first, second))
+            game = self._store.start_game(tournament["kind"], first, second, breaker, now)
+            match["game"] = game.id
+            self._save_tournament(tournament)
+            self._state = _State("playing", game=game)
         return True
 
     def _score_command(self, action: str, c: dict, now: float) -> bool:
@@ -427,6 +478,7 @@ class Table:
                 "last": None,
                 "game_over": False,
                 "sound": self._sound(),
+                "tournament": self._tournament(),
             }
             if s.setup is not None:
                 setup = s.setup

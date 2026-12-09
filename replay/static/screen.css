@@ -34,6 +34,10 @@ body {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
+#screen:has(#tournament:not([hidden])) {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+
 .panel {
   position: relative;
   min-width: 0;
@@ -45,6 +49,18 @@ body {
 #main { grid-area: 1 / 1; }
 #side { grid-area: 1 / 2; }
 #strip { grid-area: 2 / 1 / 3 / -1; }
+#tournament {
+  grid-area: 3 / 1 / 4 / -1;
+  max-height: 28vh;
+  overflow: auto;
+  padding: 0.6vh 1vw;
+  color: var(--text-strong);
+}
+#tournament h2, #tournament h3, #tournament ul { margin: 0; }
+#tournament h2 { font-size: 2.4vh; }
+#tournament h3, #tournament li { font-size: 2vh; }
+.tournament-rounds { display: flex; flex-wrap: wrap; gap: 0.5vh 2vw; }
+.tournament-rounds ul { padding-inline-start: 1.2em; }
 #side[hidden] { display: none; }
 
 .panel > img {
