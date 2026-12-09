@@ -307,7 +307,7 @@ def test_web_args():
     assert args.data.endswith("data") and args.remote_url is None
     assert args.sounds == str(Path(args.data) / "sounds")
     assert parse_args(["--data", "d", "--sounds", "s"]).sounds == "s"
-    assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
+    assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 8, 20)
     assert args.shot_jitter == 1.0
     assert not args.no_trails
     args = parse_args(

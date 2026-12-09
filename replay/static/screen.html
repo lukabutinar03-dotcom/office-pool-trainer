@@ -39,6 +39,14 @@
     <p role="status"></p>
     <ul></ul>
   </dialog>
+  <dialog id="saved-player" aria-labelledby="saved-player-title">
+    <form method="dialog">
+      <h2 id="saved-player-title"></h2>
+      <button type="submit" autofocus>Back to replays</button>
+    </form>
+    <p role="status"></p>
+    <video controls autoplay muted playsinline aria-label="Saved shot replay" hidden></video>
+  </dialog>
   <main id="screen">
     <section class="panel" id="main">
       <img alt="">
