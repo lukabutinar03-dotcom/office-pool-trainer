@@ -33,7 +33,7 @@ class ClipSettings:
 
     before: float = 1.0  # seconds shown before the first ball moved
     after: float = 0.5  # seconds shown after the last ball stopped
-    longest: float = 6.0  # the longest clip, in seconds
+    longest: float = 8.0  # the longest clip, in seconds
 
 
 @dataclass(frozen=True)

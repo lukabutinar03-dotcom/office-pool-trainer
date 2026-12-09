@@ -116,7 +116,7 @@ it was replaced by this one.
    Movement shorter than `--shot-shortest` (0.5 s, a nudge) or longer than `--shot-longest` (20 s,
    racking) is not a shot.
 6. When a shot ends, the screen plays it back once at normal speed: from `--replay-before` (1 s) before the
-   first ball moved to `--replay-after` (0.5 s) after the last one stopped, at most `--replay-longest` (6 s:
+   first ball moved to `--replay-after` (0.5 s) after the last one stopped, at most `--replay-longest` (8 s:
    a longer shot is replayed from the hit and cut off after 6 s). The stroke camera plays the same seconds beside it. Then the screen goes back to live.
 
 So a replay starts about 1.5 s after the last ball stops. Every camera keeps the last `--history` seconds

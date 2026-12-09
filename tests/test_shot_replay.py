@@ -19,8 +19,8 @@ def test_clip_runs_from_before_the_motion_to_after_it():
 
 
 def test_a_long_shot_keeps_its_start_and_is_cut_off():
-    clip = clip_for(Shot(10.0, 25.0), 1, ClipSettings(before=1.0, after=0.5, longest=6.0))
-    assert (clip.start, clip.end, clip.duration) == (9.0, 15.0, 6.0)
+    clip = clip_for(Shot(10.0, 25.0), 1, ClipSettings())
+    assert (clip.start, clip.end, clip.duration) == (9.0, 17.0, 8.0)
 
 
 def test_the_clip_starts_no_earlier_than_the_oldest_picture():
