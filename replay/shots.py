@@ -195,6 +195,28 @@ def differs(
     return foreground if across_rails else cv2.bitwise_and(foreground, table.search)
 
 
+def has_local_contrast(
+    small: Frame,
+    empty_lab: np.ndarray,
+    labels: np.ndarray,
+    blob: int,
+    box: tuple[int, int, int, int],
+    threshold: float,
+) -> bool:
+    """Check that the foreground changes more than the lighting immediately around the blob."""
+    x, y, w, h = box
+    height, width = labels.shape
+    region = np.s_[max(0, y - 2) : min(height, y + h + 2), max(0, x - 2) : min(width, x + w + 2)]
+    nearby = labels[region]
+    inside = nearby == blob
+    ring = (cv2.dilate(inside.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (nearby == 0)
+    if not ring.any():
+        return True
+    change = cv2.cvtColor(small[region], cv2.COLOR_BGR2LAB) - empty_lab[region]
+    residual = change[inside] - np.median(change[ring], axis=0)
+    return np.median(np.sum(residual * residual, axis=1)) >= threshold**2
+
+
 def touching_balls(blob: np.ndarray) -> list[np.ndarray]:
     """The balls in a `blob` (a mask, 1 on it, with an empty pixel all round) of balls touching each other:
     a mask for each, cut at its `CORE`. An empty list if it has only one core."""
@@ -408,6 +430,9 @@ def find_balls(
                 ball_like(*cv2.boundingRect(part)[2:], int(part.sum()), scale) for part in parts
             ):
                 parts = []
+        if ok and not parts and table.empty_lab is not None:
+            if not has_local_contrast(small, table.empty_lab, labels, i, (bx, by, bw, bh), s.differ):
+                continue
         blobs.append((bx, by, mask, reference_width, ok, parts, scale))
     single = [width for _, _, _, width, ok, parts, _ in blobs if ok and not parts]
     fallback = ball_width if local_scale is None else 0.0

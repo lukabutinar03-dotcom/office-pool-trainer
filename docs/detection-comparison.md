@@ -40,6 +40,22 @@ mode. It rotates mode order across repeats and images and reports p50 and p95 fr
 iterations. Repeats time the same images and contribute only once to accuracy. The JSON includes each
 frame's errors and individual timings.
 
+## Camera-frame regression test for #52
+
+Run `pytest -q tests/test_marked_table.py` to score the default calibrated detector.
+The lossless fixtures in `tests/frames/marked-table/` contain the same 520-pixel-wide
+straightened images that reach the ball finder. Six empty frames calibrate the table.
+Four different empty frames and 20 occupied frames cover three stationary layouts.
+The expected centres come from the hand marks in original camera coordinates, projected
+into the detector image. Each expected centre must match a different detection within
+3.5 detector pixels. Pytest reports misses and extra centres by frame and runs in CI.
+
+On these frames, main at `03a809b` found all 136 marked ball observations, with one
+extra on the cloth and three at the same rail spot. Checking foreground contrast against
+the pixels immediately around each isolated candidate retained all 136 and removed all
+four extras. This set measures stationary positions. Moving balls and player occlusion
+need separate footage.
+
 ## Rerun with the detector from main at a7672ae
 
 On 8 December 2026 the comparison used the same four proxy frames and the same 18 original-camera
