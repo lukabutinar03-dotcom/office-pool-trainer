@@ -258,6 +258,7 @@ class ShotReplay:
         if playback is not None and playback.playing(now):
             replay = {
                 "shot": playback.clip.number,
+                "started_at": playback.started,
                 "position": round(playback.position(now), 2),
                 "duration": round(playback.clip.duration, 2),
             }

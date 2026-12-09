@@ -176,7 +176,7 @@ check(
   [],
 );
 
-const replay = (shot, position) => ({ shot, position, duration: 4 });
+const replay = (shot, position, started_at = shot) => ({ shot, position, duration: 4, started_at });
 check("a replay starts", types(effects.changes(status(), status({ replay: replay(3, 0.1) }))), ["replay"]);
 check(
   "a replay going on is not a new one",
@@ -190,7 +190,7 @@ check(
 );
 check(
   "Replay last shot during its own replay starts it again",
-  types(effects.changes(status({ replay: replay(3, 2.5) }), status({ replay: replay(3, 0.1) }))),
+  types(effects.changes(status({ replay: replay(3, 0.1) }), status({ replay: replay(3, 0.1, 4) }))),
   ["replay"],
 );
 check("a replay ending is nothing", effects.changes(status({ replay: replay(3, 3.9) }), status()), []);

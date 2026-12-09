@@ -229,7 +229,7 @@ def test_shot_replay_status_skip_and_replay_last(feeds):
         shots.add(Shot(10.0, 12.0), now=13.5)
         clock.now = 14.0
         replay = client.get("/api/status").json()["shots"]["replay"]
-        assert replay == {"shot": 1, "position": 0.5, "duration": 3.5}
+        assert replay == {"shot": 1, "started_at": 13.5, "position": 0.5, "duration": 3.5}
         assert client.post("/api/shots/skip").json() == {"skipped": True}
         assert client.get("/api/status").json()["shots"]["replay"] is None
         assert client.post("/api/shots/skip").json() == {"skipped": False}
