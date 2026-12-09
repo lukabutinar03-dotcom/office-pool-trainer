@@ -3,7 +3,9 @@ import sqlite3
 import threading
 from contextlib import closing
 
+import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from feed import Feed
 from frames import as_jpeg
@@ -73,6 +75,46 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         assert client.get("/api/status").json()["shots"]["replay"]["shot"] == 101
     finally:
         archive.close()
+
+
+@pytest.mark.parametrize("with_stroke", [False, True])
+def test_export_downloads_timed_video_without_starting_playback(tmp_path, with_stroke):
+    now = 0.0
+    table = Feed("table", lambda: None, delay=1, history=10, clock=lambda: now)
+    stroke = Feed("stroke", lambda: None, delay=1, history=10, clock=lambda: now)
+    archive = ReplayArchive(tmp_path / "replays.sqlite3", (table, stroke))
+    try:
+        table.add_frame(np.full((32, 48, 3), 30, np.uint8))
+        if with_stroke:
+            stroke.add_frame(np.full((16, 16, 3), 200, np.uint8))
+        now = 0.5
+        table.add_frame(np.full((32, 48, 3), 120, np.uint8))
+        archive.record(Clip(1, 0, 1), 1)
+    finally:
+        archive.close()
+
+    client = TestClient(create_app(table, archive=archive))
+    assert client.get("/api/shots/saved/2/export").status_code == 404
+    response = client.get("/api/shots/saved/1/export")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "video/mp4"
+    assert response.headers["content-disposition"] == 'attachment; filename="shot-1.mp4"'
+    assert client.get("/api/status").json()["shots"]["replay"] is None
+    path = tmp_path / "download.mp4"
+    path.write_bytes(response.content)
+    video = cv2.VideoCapture(str(path))
+    try:
+        assert video.get(cv2.CAP_PROP_FPS) == 30
+        for i in range(30):
+            ok, frame = video.read()
+            assert ok
+            assert frame.shape[:2] == ((32, 80) if with_stroke else (32, 48))
+            assert frame[8, 8].mean() == pytest.approx(30 if i < 15 else 120, abs=8)
+            if with_stroke:
+                assert frame[8, 64].mean() == pytest.approx(200, abs=8)
+        assert not video.read()[0]
+    finally:
+        video.release()
 
 
 def test_replay_last_loads_its_saved_clip_after_buffer_expiry(tmp_path):

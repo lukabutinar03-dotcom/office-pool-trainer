@@ -37,7 +37,8 @@ from frames import Frame, as_jpeg, decode
 from game_kinds import GAME_KINDS
 from games import Table
 from layout import CueIdentity, table_layout
-from replay_archive import ReplayArchive
+from replay_archive import ReplayArchive, SavedReplay
+from replay_export import export_mp4
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from store import Store
@@ -345,12 +346,23 @@ def create_app(
     def saved_replays() -> list[dict]:
         return archive.list() if archive is not None else []
 
-    @app.post("/api/shots/saved/{replay_id}")
-    def play_saved_replay(replay_id: int) -> dict:
+    def load_saved_replay(replay_id: int) -> SavedReplay:
         replay = archive.load(replay_id) if archive is not None and 0 < replay_id < 2**63 else None
         if replay is None:
             raise HTTPException(404, "This replay is no longer available.")
-        shots.play_saved(replay)
+        return replay
+
+    @app.get("/api/shots/saved/{replay_id}/export")
+    def export_saved_replay(replay_id: int) -> Response:
+        return Response(
+            export_mp4(load_saved_replay(replay_id)),
+            media_type="video/mp4",
+            headers={"Content-Disposition": f'attachment; filename="shot-{replay_id}.mp4"'},
+        )
+
+    @app.post("/api/shots/saved/{replay_id}")
+    def play_saved_replay(replay_id: int) -> dict:
+        shots.play_saved(load_saved_replay(replay_id))
         return {"replaying": True}
 
     @app.post("/api/window/{action}")

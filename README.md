@@ -170,7 +170,9 @@ viewing with automatic shot replays. Keys on the screen: `a`
 live with shot replays (the default), `d` fixed delay, `l` live only, `v` virtual table, `r` replay the last
 shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
 
-Open **Saved replays** on the table screen to play an earlier shot. Every detected shot is saved
+Open **Saved replays** on the table screen to play an earlier shot. Choose **Export MP4** beside a shot
+to download its table view with the recorded ball trails. If the stroke camera recorded the shot, its
+view appears alongside the table in the video. Every detected shot is saved
 automatically, with the stroke camera when available. The list shows the newest shots first and survives
 restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted. **Replay last
 shot** can use the saved copy after the live buffer expires or the app restarts.

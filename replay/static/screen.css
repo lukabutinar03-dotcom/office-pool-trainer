@@ -278,7 +278,8 @@ body.pointer button:not(:disabled) { cursor: pointer; }
   scroll-padding-block: 6px;
 }
 #saved-replays li + li { margin-top: 0.4rem; }
-#saved-replays li button { width: 100%; text-align: left; }
+#saved-replays li { display: flex; gap: 0.4rem; }
+#saved-replays li button:first-child { flex: 1; text-align: left; }
 #saved-replays button { min-height: 44px; border-color: var(--line); }
 
 /* --- The strip under the table: what the table is doing (decision record 0003, points 1, 3 and 4). One slim
