@@ -568,6 +568,49 @@ async function shotCommand(action) {
 }
 
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const savedPlayer = $("#saved-player");
+const savedVideo = savedPlayer.querySelector("video");
+const playerStatus = savedPlayer.querySelector("[role=status]");
+let replayRequest;
+let replayVideoUrl;
+
+savedPlayer.addEventListener("close", () => {
+  replayRequest.abort();
+  savedVideo.pause();
+  savedVideo.removeAttribute("src");
+  savedVideo.load();
+  savedVideo.hidden = true;
+  if (replayVideoUrl) URL.revokeObjectURL(replayVideoUrl);
+  replayVideoUrl = undefined;
+});
+
+savedVideo.addEventListener("error", () => {
+  if (savedPlayer.open) playerStatus.textContent = "Could not play this replay. Try again.";
+});
+
+async function watchSavedReplay(replayId) {
+  const request = new AbortController();
+  replayRequest = request;
+  savedPlayer.querySelector("h2").textContent = `Saved replay #${replayId}`;
+  playerStatus.textContent = "Preparing video…";
+  savedPlayer.showModal();
+  try {
+    const result = await fetch(`/api/shots/saved/${replayId}/export`, { signal: request.signal });
+    if (result.status === 404) {
+      playerStatus.textContent = "That replay is no longer available.";
+      return;
+    }
+    if (!result.ok) throw new Error();
+    const video = await result.blob();
+    if (request.signal.aborted || !savedPlayer.open) return;
+    replayVideoUrl = URL.createObjectURL(video);
+    savedVideo.src = replayVideoUrl;
+    savedVideo.hidden = false;
+    playerStatus.textContent = "";
+  } catch {
+    if (!request.signal.aborted) playerStatus.textContent = "Could not play this replay. Try again.";
+  }
+}
 
 async function openSavedReplays() {
   const message = savedDialog.querySelector("[role=status]");
@@ -586,24 +629,8 @@ async function openSavedReplays() {
       button.type = "button";
       const date = savedDate.format(replay.recorded_at * 1000);
       button.textContent = `#${replay.id} · ${date} · ${replay.duration.toFixed(1)} s`;
-      button.addEventListener("click", async () => {
-        button.disabled = true;
-        try {
-          const result = await fetch(`/api/shots/saved/${replay.id}`, { method: "POST" });
-          if (result.status === 404) {
-            item.remove();
-            message.textContent = "That replay is no longer available.";
-            return;
-          }
-          if (!result.ok) throw new Error();
-          setMode("shots");
-          savedDialog.close();
-        } catch {
-          message.textContent = "Could not play this replay. Try again.";
-        } finally {
-          button.disabled = false;
-        }
-      });
+      button.setAttribute("aria-haspopup", "dialog");
+      button.addEventListener("click", () => watchSavedReplay(replay.id));
       const download = document.createElement("button");
       download.type = "button";
       download.textContent = "Export MP4";
