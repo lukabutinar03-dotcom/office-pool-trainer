@@ -31,6 +31,10 @@ twice does nothing the second time; they are not checked against the version eit
 shot moves the version on. *Swap turn* is checked against it: it acts on whose turn the phone showed.
 *Replay last shot* and *Skip* work in every state and are not checked against the version.
 
+WPA 8-ball replays confirmed rack events in `eight_ball.py`. Confirmations and corrections carry the
+game ID and rack revision, so camera replays can arrive independently and a stale phone cannot score
+the next shot. The rack result can be corrected until the scorekeeper saves it.
+
 *Sound* (`{"on": true}` or `false`) also works in every state: it switches the table screen's sound effects
 on or off for every screen (0003 point 8). It is off until someone turns it on, and is saved, so it stays
 as it is after a restart. It names the value it wants rather than flipping it, so it needs no version either.
@@ -49,6 +53,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
 
+import eight_ball
 from game_kinds import GAME_KINDS, KINDS, GameKind, game_kind
 from score import FOUL_KINDS, Score, score
 from shots import Shot
@@ -61,7 +66,8 @@ GAME_OVER_SECONDS = 20.0
 VERSIONED = frozenset({"new_game", "kind", "pick", "breaker", "start", "cancel", "end", "rematch", "swap"})
 TOURNAMENT_ACTIONS = frozenset({"draw_tournament", "start_match", "clear_tournament"})
 VERSIONED |= TOURNAMENT_ACTIONS
-SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"})
+RACK_ACTIONS = frozenset({"rack_shot", "rack_choice", "rack_undo", "rack_stalemate"})
+SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"}) | RACK_ACTIONS
 ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip", "sound"}
 REFUSED_IN = {"idle": "No game is on.", "setup": "A game is being set up.", "playing": "A game is on."}
 
@@ -81,6 +87,10 @@ class Refused(Exception):
     """A command that can't be done in this state; the message is shown on the remote."""
 
 
+class RackConflict(Exception):
+    """Another phone changed the confirmed rack since this phone saw it."""
+
+
 @dataclass(frozen=True)
 class Setup:
     """A game being set up: its kind, the players picked so far (in the order picked), and who breaks."""
@@ -88,6 +98,7 @@ class Setup:
     kind: str = KINDS[0]
     picked: tuple[int, ...] = ()
     breaker: int | None = None
+    rulebook: str | None = None
 
 
 @dataclass
@@ -193,6 +204,8 @@ class Table:
                             answer = {"ok": True}
                         except Refused as refused:
                             answer = {"ok": False, "error": str(refused)}
+                        except RackConflict:
+                            answer = {"ok": False, "conflict": True}
                     self._store.save_command(command_id, action, answer, now)
             except BaseException:
                 self._state = before  # nothing was saved, so nothing happened
@@ -223,7 +236,12 @@ class Table:
             if action == "new_game":
                 last = self._store.last_game()
                 known = last is not None and last.kind in GAME_KINDS  # not one renamed or removed since
-                self._state = _State("setup", setup=Setup(kind=last.kind if known else self._default_kind))
+                setup = (
+                    Setup(kind=last.kind, rulebook=eight_ball.EDITION if last.rulebook else None)
+                    if known
+                    else Setup(kind=self._default_kind)
+                )
+                self._state = _State("setup", setup=setup)
                 return True
             last = self._store.last_game()
             if last is None:
@@ -233,8 +251,10 @@ class Table:
             if last.kind not in GAME_KINDS:
                 raise Refused(f"{last.kind} isn't played here any more. Start a new game.")
             breaker = self._player_in(c.get("breaker"), last.players)
+            rulebook = self._rulebook(last.kind, eight_ball.EDITION if last.rulebook else None)
             self._state = _State(
-                "playing", game=self._store.start_game(last.kind, last.player1, last.player2, breaker, now)
+                "playing",
+                game=self._store.start_game(last.kind, *last.players, breaker, now, rulebook=rulebook),
             )
             log.info("game %d: rematch", self._state.game.id)
             return True
@@ -249,6 +269,8 @@ class Table:
             winner = c.get("winner")
             if winner is not None:
                 winner = self._player_in(winner, game.players)
+            if game.rulebook and winner != self._rack(game).winner:
+                raise Refused("Record and confirm the rack's result first.")
             self._store.end_game(game.id, winner, now)
             tournament = self._tournament()
             if tournament and advance(tournament, game.id, winner):
@@ -265,9 +287,10 @@ class Table:
             self._state = _State("idle")
         elif action == "kind":
             kind = c.get("kind")
-            if kind not in GAME_KINDS:
+            if not isinstance(kind, str) or kind not in GAME_KINDS:
                 raise Refused("Unknown game.")
-            self._state = replace(s, setup=replace(setup, kind=kind))
+            rulebook = self._rulebook(kind, c.get("rulebook"))
+            self._state = replace(s, setup=replace(setup, kind=kind, rulebook=rulebook))
         elif action == "pick":
             player = self._existing_player(c.get("player"))
             self._state = replace(s, setup=self._toggle(setup, player))
@@ -288,7 +311,8 @@ class Table:
         elif action == "start":
             if len(setup.picked) != 2 or setup.breaker is None:
                 raise Refused("Pick two players first.")
-            game = self._store.start_game(setup.kind, *setup.picked, setup.breaker, now)
+            rulebook = self._rulebook(setup.kind, setup.rulebook)
+            game = self._store.start_game(setup.kind, *setup.picked, setup.breaker, now, rulebook=rulebook)
             self._state = _State("playing", game=game)
             log.info("game %d started: %s", game.id, setup.kind)
         return True
@@ -317,7 +341,11 @@ class Table:
             kind = command.get("kind")
             if not isinstance(kind, str) or kind not in GAME_KINDS:
                 raise Refused("Unknown game.")
-            self._save_tournament(draw(kind, players))
+            rulebook = self._rulebook(kind, command.get("rulebook"))
+            bracket = draw(kind, players)
+            if rulebook:
+                bracket["rulebook"] = rulebook
+            self._save_tournament(bracket)
         elif action == "clear_tournament":
             self._save_tournament(None)
         else:
@@ -332,7 +360,9 @@ class Table:
                 raise Refused("This match is already decided or in progress.")
             first, second = match["players"]
             breaker = self._player_in(command.get("breaker"), (first, second))
-            game = self._store.start_game(tournament["kind"], first, second, breaker, now)
+            kind = tournament["kind"]
+            rulebook = self._rulebook(kind, tournament.get("rulebook"))
+            game = self._store.start_game(kind, first, second, breaker, now, rulebook=rulebook)
             match["game"] = game.id
             self._save_tournament(tournament)
             self._state = _State("playing", game=game)
@@ -340,6 +370,10 @@ class Table:
 
     def _score_command(self, action: str, c: dict, now: float) -> bool:
         g = self._state.game
+        if action in RACK_ACTIONS:
+            return self._rack_command(g, action, c)
+        if g.rulebook:
+            raise Refused("Use the confirmed shot controls for WPA 8-ball.")
         if action in ("pot", "foul"):
             game_id = c.get("game")
             if type(game_id) is not int or game_id != g.id:
@@ -377,6 +411,50 @@ class Table:
             self._store.undo_tap(tap.id, now)
         else:  # swap
             self._store.add_tap(g.id, "swap", g.opponent(self._score(g).turn), now)
+        return True
+
+    @staticmethod
+    def _rulebook(kind: str, edition: object) -> str | None:
+        if edition is None:
+            return None
+        if kind == "8-ball" and edition == eight_ball.EDITION:
+            return eight_ball.EDITION
+        raise Refused("Unknown rulebook for this game.")
+
+    def _rack(self, game: Game) -> eight_ball.Rack:
+        return eight_ball.play(game, self._store.rack_events(game.id))
+
+    def _rack_command(self, game: Game, action: str, c: dict) -> bool:
+        if type(c.get("game")) is not int or c["game"] != game.id:
+            raise Refused("That score was for a different game. Try again.")
+        if not game.rulebook:
+            raise Refused("This game uses casual scoring.")
+        rack = self._rack(game)
+        if c.get("revision") != rack.revision:
+            raise RackConflict
+        if action == "rack_undo":
+            if rack.last is None:
+                return False
+            self._store.undo_rack_event(game.id, rack.last.id)
+            return True
+        if action == "rack_shot":
+            if type(c.get("player")) is not int or c["player"] != rack.turn:
+                raise Refused("Confirm the shot for the player at the table.")
+            try:
+                detail = rack.shot(c)
+            except ValueError as error:
+                raise Refused(str(error)) from None
+            event = "shot"
+        elif action == "rack_choice":
+            choice = c.get("choice")
+            if choice not in rack.choices:
+                raise Refused("Choose one of the available break options.")
+            event, detail = "choice", {"choice": choice}
+        else:
+            if rack.breaking or rack.winner is not None or rack.choices:
+                raise Refused("Only a rack in play can be declared a stalemate.")
+            event, detail = "stalemate", {}
+        self._store.add_rack_event(game.id, rack.turn, event, detail)
         return True
 
     @staticmethod
@@ -476,6 +554,7 @@ class Table:
                 "settings": self._settings,
                 "state": s.name,
                 "kinds": list(GAME_KINDS),
+                "wpa_8_ball_edition": eight_ball.EDITION,
                 # How each kind is scored (game_kinds.py): the remote's buttons, the screen's wording.
                 "rules": {name: kind.rules() for name, kind in GAME_KINDS.items()},
                 "players": [{"id": p.id, "name": p.name} for p in players],
@@ -489,6 +568,8 @@ class Table:
             if s.setup is not None:
                 setup = s.setup
                 view["setup"] = {"kind": setup.kind, "picked": list(setup.picked), "breaker": setup.breaker}
+                if setup.rulebook:
+                    view["setup"]["rulebook"] = setup.rulebook
             if s.game is not None:
                 g = s.game
                 view["game"] = {
@@ -515,33 +596,54 @@ class Table:
         return {
             "id": g.id,
             "kind": g.kind,
+            **({"rulebook": g.rulebook} if g.rulebook else {}),
             "players": [{"id": p, "name": names.get(p, "?")} for p in g.players],
             # Today's tally between the two, in the order of `players` (0003 point 5).
-            "today": list(self._store.wins(g.player1, g.player2, g.kind, since=start_of_day(now))),
+            "today": list(
+                self._store.wins(
+                    g.player1,
+                    g.player2,
+                    g.kind,
+                    since=start_of_day(now),
+                    confirmed=bool(g.rulebook) if g.kind == "8-ball" else None,
+                )
+            ),
         }
 
     def _score_view(self, g: Game, names: dict[int, str]) -> dict:
-        """The score in the order of the game's players: `score` is balls potted, or points for a kind scored
-        in points (snooker)."""
-        s = self._score(g)
+        """The score in player order, using assigned group progress for WPA 8-ball."""
+        rack = self._rack(g) if g.rulebook else None
+        if rack is None:
+            s = self._score(g)
+        else:
+            s = Score((rack.sides[g.player1], rack.sides[g.player2]), rack.turn, rack.run, rack.shots, None)
         rules = game_kind(g.kind)
         tap = s.last_tap
+        scores = [
+            rack.group_score(side.player) if rack else (side.points if rules.points else side.balls)
+            for side in s.sides
+        ]
+        first, second = scores
+        leader = None
+        if first is not None and second is not None and first != second:
+            leader = g.player1 if first > second else g.player2
         return {
+            **({"rack": rack.view()} if rack is not None else {}),
             "players": [
                 {
                     "id": side.player,
-                    "score": side.points if rules.points else side.balls,
+                    "score": score,
                     "balls": side.balls,
                     "fouls": side.fouls,
                     "foul_kinds": side.foul_kinds,
                     "best_run": side.best_run,
                 }
-                for side in s.sides
+                for side, score in zip(s.sides, scores, strict=True)
             ],
             "turn": s.turn,
             "run": s.run,
             "shots": s.shots,
-            "leader": s.leader(rules.points),
+            "leader": leader,
             "last_tap": None
             if tap is None
             else {

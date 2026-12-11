@@ -42,6 +42,7 @@ class Game:
     started_at: float
     ended_at: float | None = None
     winner: int | None = None
+    rulebook: str | None = None
 
     @property
     def players(self) -> tuple[int, int]:
@@ -64,6 +65,15 @@ class Tap:
     ball: str | None = None
     foul_kind: str | None = None
     undone_at: float | None = None
+
+
+@dataclass(frozen=True)
+class RackEvent:
+    id: int
+    player: int
+    action: str
+    detail: dict
+    undone: bool = False
 
 
 def clean_name(name: str) -> str:
@@ -217,16 +227,27 @@ class Store:
         return Game(
             row["id"], row["kind"], row["player1_id"], row["player2_id"], row["breaker_id"],
             row["started_at"], row["ended_at"], row["winner_id"],
+            row["rulebook"] if "rulebook" in row.keys() else None,
         )  # fmt: skip
 
-    def start_game(self, kind: str, player1: int, player2: int, breaker: int, now: float) -> Game:
+    def start_game(
+        self, kind: str, player1: int, player2: int, breaker: int, now: float, *, rulebook: str | None = None
+    ) -> Game:
         if kind not in GAME_KINDS:  # the database keeps any kind (0004); the kinds are in game_kinds.py
             raise ValueError(f"Unknown kind of game: {kind}")
-        cursor = self._run(
-            "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at) VALUES (?, ?, ?, ?, ?)",
-            (kind, player1, player2, breaker, now),
-        )
-        return Game(cursor.lastrowid, kind, player1, player2, breaker, now)
+        if rulebook is None:  # also used by migration tests opening a database from before rulebooks
+            cursor = self._run(
+                "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (kind, player1, player2, breaker, now),
+            )
+        else:
+            cursor = self._run(
+                "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at, rulebook) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (kind, player1, player2, breaker, now, rulebook),
+            )
+        return Game(cursor.lastrowid, kind, player1, player2, breaker, now, rulebook=rulebook)
 
     def end_game(self, game_id: int, winner: int | None, now: float) -> Game:
         self._run("UPDATE games SET ended_at = ?, winner_id = ? WHERE id = ?", (now, winner, game_id))
@@ -249,6 +270,24 @@ class Store:
             "SELECT * FROM games WHERE ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1"
         )
         return None if row is None else self._game(row)
+
+    def rack_events(self, game_id: int) -> list[RackEvent]:
+        rows = self._all("SELECT * FROM rack_events WHERE game_id = ? ORDER BY id", (game_id,))
+        return [
+            RackEvent(
+                row["id"], row["player_id"], row["action"], json.loads(row["detail"]), bool(row["undone"])
+            )
+            for row in rows
+        ]
+
+    def add_rack_event(self, game_id: int, player: int, action: str, detail: dict) -> None:
+        self._run(
+            "INSERT INTO rack_events (game_id, player_id, action, detail) VALUES (?, ?, ?, ?)",
+            (game_id, player, action, json.dumps(detail)),
+        )
+
+    def undo_rack_event(self, game_id: int, event_id: int) -> None:
+        self._run("UPDATE rack_events SET undone = 1 WHERE game_id = ? AND id = ?", (game_id, event_id))
 
     # --- taps and shots
 
@@ -305,9 +344,16 @@ class Store:
         rows = self._all("SELECT started_at FROM shots WHERE game_id = ? ORDER BY started_at", (game_id,))
         return [r["started_at"] for r in rows]
 
-    def wins(self, a: int, b: int, kind: str | None = None, since: float | None = None) -> tuple[int, int]:
-        """Games `a` and `b` won against each other (either way round), of one kind and since a moment if
-        given. Games ended with no result don't count."""
+    def wins(
+        self,
+        a: int,
+        b: int,
+        kind: str | None = None,
+        since: float | None = None,
+        *,
+        confirmed: bool | None = None,
+    ) -> tuple[int, int]:
+        """Games won between two players, optionally filtered by kind, date, and confirmed-shot scoring."""
         sql = (
             "SELECT winner_id, COUNT(*) AS n FROM games WHERE winner_id IS NOT NULL"
             " AND ((player1_id = ? AND player2_id = ?) OR (player1_id = ? AND player2_id = ?))"
@@ -319,5 +365,8 @@ class Store:
         if since is not None:
             sql += " AND ended_at >= ?"
             args.append(since)
+        if confirmed is not None:
+            sql += " AND (rulebook IS NOT NULL) = ?"
+            args.append(confirmed)
         counts = {r["winner_id"]: r["n"] for r in self._all(sql + " GROUP BY winner_id", tuple(args))}
         return counts.get(a, 0), counts.get(b, 0)
