@@ -8,7 +8,7 @@ function drawBracket(container, tournament, players, currentGame) {
   };
   container.replaceChildren();
   add(container, "h2", tournament.winner === null
-    ? `${tournament.kind} tournament`
+    ? `${tournament.rulebook ? "WPA 8-ball" : tournament.kind} tournament`
     : `Tournament winner · ${names.get(tournament.winner)}`);
   const rounds = add(container, "div", "");
   rounds.className = "tournament-rounds";
