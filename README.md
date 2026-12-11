@@ -89,7 +89,7 @@ you can line up the next shot.
 
 ### The phone remote
 On a phone connected to the office Wi-Fi, scan the QR code or enter the address under the table picture.
-In the remote, tap *Start game*, choose WPA 8-ball, Casual 8-ball, 9-ball or snooker, tap two players (or *Add
+In the remote, tap *Start game*, choose WPA or Casual 8-ball, WPA or Casual 9-ball, or snooker, tap two players (or *Add
 player* and type a name), choose who breaks, and tap *Start game* at the bottom. During play, the table
 screen shows the scores, today's tally and the game clock. The remote also has *Replay last shot*,
 *Skip replay* and, for casual scoring, *End game*,
@@ -116,6 +116,15 @@ at the table, or with a foul. Both screens mark the current player with an *At t
 their current run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it
 right and starts a fresh run for the player taking over (see
 [decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
+
+**WPA 9-ball.** Choose *WPA 9-ball* to referee a rack from the phone. For each shot, confirm first
+contact, any pocketed or jumped balls, and any foul. The remote shows the lowest ball still on the
+table, ball in hand, when to spot the 9, and the push-out and two-foul warning options. A legal 9
+or a warned third consecutive foul decides the rack. Review the ruling, then tap *Save rack result*.
+Use *Undo last shot* to correct a result before saving. To review a camera detection, attach its replay
+when confirming the shot and open it from *Shot history*. Manual entry works without a camera.
+The rack uses the [October 2026 WPA rules](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=22),
+with the standard four-rail requirement on a dry break. *9-ball* uses casual scoring.
 
 **Tournaments.** With the table free, tap *New tournament* on the remote, choose the game and select
 2 to 16 existing players. The app draws a single-elimination bracket and assigns byes as needed.
@@ -201,9 +210,9 @@ in the tray is one the app does not see, so it can't tell when that ball moves (
 [docs/shot-detection.md](docs/shot-detection.md) for what to tune). Once calibration is loaded, the virtual
 playing surface is rectangular so the rails meet the pockets. While the app is still learning the table,
 the outline follows the cloth seen by the camera. The game is the one being played or set
-up on the remote, else the last one played, else `--game`. The kinds of game, their balls and how each is
-scored (points or balls, foul penalties, the remote's buttons) are in `replay/game_kinds.py`: a new kind of
-game is one entry there, with nothing else to change.
+up on the remote, else the last one played, else `--game`. The game choices, their balls, and their basic
+scoring settings are in `replay/game_kinds.py`. Confirmed shot results for WPA 9-ball are interpreted in
+`replay/nine_ball.py`.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and

@@ -32,6 +32,7 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
     shots = ShotReplay(clip=ClipSettings(before=0.25, after=0.25), clock=clock, trails=False)
     create_app(table, stroke, shots=shots, clock=clock, archive=archive)
 
+    keys = []
     for i in range(101):
         start = 2.0 * i
         now = start
@@ -40,7 +41,7 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         now = start + 0.75
         table.add_frame(table_last)
         now = start + 1
-        shots.add(Shot(start + 0.5, start + 0.75), now)
+        keys.append(shots.add(Shot(start + 0.5, start + 0.75), now).key)
     archive.close()
 
     # Restart with empty buffers, a fresh monotonic clock and no configured stroke camera.
@@ -77,6 +78,9 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         assert client.get("/api/status").json()["shots"]["replay"] is None
         assert client.post("/api/shots/replay").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"]["shot"] == 101
+        assert not shots.replay_by_key(keys[0])  # the deleted clip must not play another shot
+        assert shots.replay_by_key(keys[1])
+        assert client.get("/api/status").json()["shots"]["replay"]["shot"] == 2
     finally:
         archive.close()
 

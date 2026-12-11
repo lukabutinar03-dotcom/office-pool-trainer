@@ -2,6 +2,7 @@ import shutil
 import sqlite3
 
 import pytest
+from game_kinds import WPA_EDITION
 from store import DB_NAME, Store, clean_name, migrations
 
 
@@ -79,6 +80,36 @@ def test_a_database_from_before_any_kind_of_game_keeps_its_games(tmp_path):
         store.add_tap(999, "pot", bor, now=9.0)
     assert store._db.execute("PRAGMA foreign_key_check").fetchall() == []
     store.close()
+
+
+def test_nine_ball_migration_keeps_eight_ball_events_and_undo_state(tmp_path):
+    old = tmp_path / "old"
+    old.mkdir()
+    for path in migrations()[:5]:
+        shutil.copy(path, old)
+    path = tmp_path / DB_NAME
+    with_old_schema = Store(path, old)
+    ana, bor = (with_old_schema.add_player(name, now=0).id for name in ("Ana", "Bor"))
+    game = with_old_schema.start_game("8-ball", ana, bor, ana, now=1, rulebook=WPA_EDITION)
+    with_old_schema.add_rack_event(game.id, ana, "shot", {"potted": [2]})
+    with_old_schema.add_rack_event(game.id, ana, "shot", {"potted": [3]})
+    with_old_schema.undo_rack_event(game.id, with_old_schema.rack_events(game.id)[-1].id)
+    with_old_schema.add_shot(game.id, 2, 3)
+    saved_events = with_old_schema.rack_events(game.id)
+    with_old_schema.close()
+
+    upgraded = Store(path)
+    try:
+        assert upgraded.game(game.id) == game
+        assert upgraded.rack_events(game.id) == saved_events
+        assert upgraded.shot_starts(game.id) == [2]
+        nine = upgraded.start_game("9-ball", ana, bor, bor, now=4, rulebook=WPA_EDITION)
+        upgraded.add_rack_event(nine.id, bor, "push_out", {})
+        assert upgraded.rack_events(nine.id)[0].player == bor
+        assert upgraded.rack_events(nine.id)[0].action == "push_out"
+        assert upgraded._db.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        upgraded.close()
 
 
 def test_a_newer_database_is_not_opened_by_an_older_app(tmp_path):

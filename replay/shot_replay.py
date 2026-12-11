@@ -15,8 +15,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from frames import Frame, decode
 from replay_archive import SavedReplay
@@ -43,6 +44,7 @@ class Clip:
     number: int
     start: float
     end: float
+    key: str | None = field(default=None, compare=False)
 
     @property
     def duration(self) -> float:
@@ -108,15 +110,18 @@ class ShotReplay:
         self._clip_listeners: list[Callable[[Clip, float], None]] = []
         self._buffer_has_frame: Callable[[float], bool] | None = None
         self._load_last: Callable[[Clip | None], SavedReplay | None] | None = None
+        self._load_key: Callable[[str], SavedReplay | None] | None = None
 
     def replay_sources(
         self,
         buffer_has_frame: Callable[[float], bool],
         load_last: Callable[[Clip | None], SavedReplay | None] | None,
+        load_key: Callable[[str], SavedReplay | None] | None = None,
     ) -> None:
         """Connect the manual replay command to the table feed and optional archive."""
         self._buffer_has_frame = buffer_has_frame
         self._load_last = load_last
+        self._load_key = load_key
 
     def add_listener(self, listener: Callable[[Shot, float], None]) -> None:
         """Call `listener(shot, now)` whenever a shot ends (the game's turns, see games.py). Both are on this
@@ -161,7 +166,7 @@ class ShotReplay:
             self._shots += 1
             # A very long shot can start before the oldest picture in memory: start a second after that.
             oldest = None if self._history is None else now - self._history + 1.0
-            clip = clip_for(shot, self._shots, self.clip_settings, oldest)
+            clip = replace(clip_for(shot, self._shots, self.clip_settings, oldest), key=uuid.uuid4().hex)
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
             if playing is None:
@@ -179,7 +184,7 @@ class ShotReplay:
             )
         for listener in self._listeners:
             try:
-                listener(shot, now)
+                listener(replace(shot, replay_key=clip.key), now)
             except Exception:
                 log.exception("shot %d: a listener failed", clip.number)  # the replay goes on regardless
         for listener in self._clip_listeners:
@@ -224,6 +229,19 @@ class ShotReplay:
             playing = self._playback is not None and self._playback.playing(self._clock())
             self._playback = None
             return playing
+
+    def replay_by_key(self, key: str) -> bool:
+        """Review the exact clip attached to a confirmed shot, while its footage is available."""
+        with self._lock:
+            clip, now = self._last, self._clock()
+            if clip is not None and clip.key == key and self._buffer_can_replay(clip, now):
+                self._playback = self._playback_for(clip, now)
+                return True
+        saved = self._load_key(key) if self._load_key is not None else None
+        if saved is None:
+            return False
+        self.play_saved(saved)
+        return True
 
     def frame_time(self, now: float) -> float | None:
         """The moment of the buffered pictures to show, or None outside an active buffered replay."""

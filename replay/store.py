@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from game_kinds import GAME_KINDS
+from game_kinds import GAME_KINDS, game_kind
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 DB_NAME = "pool-trainer.sqlite3"
@@ -47,6 +47,10 @@ class Game:
     @property
     def players(self) -> tuple[int, int]:
         return self.player1, self.player2
+
+    @property
+    def rack_engine(self) -> str | None:
+        return game_kind(self.kind).rack_engine if self.rulebook else None
 
     def opponent(self, player: int) -> int:
         return self.player2 if player == self.player1 else self.player1
@@ -333,11 +337,30 @@ class Store:
     def undo_tap(self, tap_id: int, now: float) -> None:
         self._run("UPDATE taps SET undone_at = ? WHERE id = ? AND undone_at IS NULL", (now, tap_id))
 
-    def add_shot(self, game_id: int, started_at: float, ended_at: float) -> None:
-        self._run(
-            "INSERT INTO shots (game_id, started_at, ended_at) VALUES (?, ?, ?)",
-            (game_id, started_at, ended_at),
-        )
+    def add_shot(
+        self, game_id: int, started_at: float, ended_at: float, replay_key: str | None = None
+    ) -> None:
+        if replay_key is None:  # also used by migration tests creating pre-rules data
+            self._run(
+                "INSERT INTO shots (game_id, started_at, ended_at) VALUES (?, ?, ?)",
+                (game_id, started_at, ended_at),
+            )
+        else:
+            self._run(
+                "INSERT INTO shots (game_id, started_at, ended_at, replay_key) VALUES (?, ?, ?, ?)",
+                (game_id, started_at, ended_at, replay_key),
+            )
+
+    def shot_replays(self, game_id: int) -> dict[str, float]:
+        """The game's detections with their replay keys and shot start times, oldest first."""
+        return {
+            row["replay_key"]: row["started_at"]
+            for row in self._all(
+                "SELECT replay_key, started_at FROM shots WHERE game_id = ? AND replay_key IS NOT NULL"
+                " ORDER BY started_at, id",
+                (game_id,),
+            )
+        }
 
     def shot_starts(self, game_id: int) -> list[float]:
         """When each of the game's shots started, in order."""

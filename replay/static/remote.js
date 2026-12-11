@@ -68,7 +68,7 @@ async function send(action, args = {}, keep = false) {
         else if (answer.ok) note(CONFIRMATIONS[action] || "", "success");
         if ((answer.ok || answer.conflict) && !keep) local = null;
         show(answer.view);
-        return;
+        return answer;
       } catch {
         if (attempt >= RETRIES.length) {
           note("No answer from the table PC. Tap again.");
@@ -276,7 +276,7 @@ function renderIdle(box, actions) {
   if (!view.tournament || view.tournament.winner !== null) {
     actions.append(button("New tournament", () => {
       tournamentPicks.clear();
-      tournamentKind = "wpa";
+      tournamentKind = gameOptions()[0].value;
       local = "tournament";
       render();
     }, { disabled: view.players.length < 2 }));
@@ -295,14 +295,14 @@ const tournamentPicks = new Set();
 let tournamentKind;
 
 function gameLabel(game) {
-  return game.rulebook ? "WPA 8-ball" : game.kind;
+  return game.rulebook ? `WPA ${game.kind}` : game.kind;
 }
 
 function gameOptions() {
-  return view.kinds.flatMap((kind) => kind === "8-ball"
+  return view.kinds.flatMap((kind) => view.rulebooks?.[kind]
     ? [
-      { kind, label: "WPA 8-ball", rulebook: view.wpa_8_ball_edition, value: "wpa" },
-      { kind, label: "Casual 8-ball", value: kind },
+      { kind, label: `WPA ${kind}`, rulebook: view.rulebooks[kind], value: `wpa-${kind}` },
+      { kind, label: `Casual ${kind}`, value: kind },
     ]
     : [{ kind, label: kind, value: kind }]);
 }
@@ -476,6 +476,7 @@ function scoreBoard(game) {
     const run = `${rules(game).run} ${score.run}`;
     const meta = [atTable && score.run ? run : null];
     if (s.fouls) meta.push(`${s.fouls} foul${s.fouls === 1 ? "" : "s"}`);
+    if (s.consecutive) meta.push(`${s.consecutive} consecutive`);
     return el(
       "div",
       { className: `side${atTable ? " turn" : ""}` },
@@ -545,7 +546,12 @@ function renderPlaying(box, actions) {
   const game = view.game;
   const score = game.score;
   if (score.rack) {
-    EightBallRemote.render(box, actions, game);
+    if (game.kind === "9-ball") {
+      header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End rack" : gameLabel(game));
+      NineBallRemote.render(box, actions, game);
+    } else {
+      EightBallRemote.render(box, actions, game);
+    }
     return;
   }
   header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End game" : game.kind);

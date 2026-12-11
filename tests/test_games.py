@@ -3,12 +3,13 @@
 both count, and *Undo* takes back the tap it names. The turn rules themselves are in test_score.py."""
 
 import itertools
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from eight_ball import EDITION
-from game_kinds import CUE_BALL, GAME_KINDS, BallType, GameKind
+from game_kinds import CUE_BALL, GAME_KINDS, WPA_EDITION, BallType, GameKind
 from games import GAME_OVER_SECONDS, Table, start_of_day
+from shot_replay import ShotReplay
 from shots import Shot
 from store import DB_NAME, Store
 
@@ -94,10 +95,10 @@ def add_players(table: Table, *names: str) -> list[int]:
     return [next(p["id"] for p in view["players"] if p["name"] == n) for n in names]
 
 
-def start(table: Table, *names: str, kind: str = "8-ball") -> list[int]:
+def start(table: Table, *names: str, kind: str = "8-ball", rulebook: str | None = None) -> list[int]:
     """Set up and start a game between two new players; returns their ids."""
     ok(send(table, "new_game"))
-    ok(send(table, "kind", kind=kind))
+    ok(send(table, "kind", kind=kind, rulebook=rulebook))
     players = add_players(table, *names)
     ok(send(table, "start"))
     return players
@@ -149,7 +150,7 @@ def test_tournament_rejects_duplicate_entrants_and_cancel_clears_draw(table):
 @pytest.fixture
 def wpa(table):
     ok(send(table, "new_game"))
-    ok(send(table, "kind", kind="8-ball", rulebook=EDITION))
+    ok(send(table, "kind", kind="8-ball", rulebook=WPA_EDITION))
     players = add_players(table, "Ana", "Bor")
     ok(send(table, "start"))
     return players
@@ -291,7 +292,7 @@ def test_wpa_rack_win_or_loss_can_be_corrected_before_saving(table, wpa, clear_g
     ok(rack_action(table, **shot))
     ok(send(table, "end", winner=winner))
     assert table.view()["last"]["winner"] == winner
-    assert table.view()["last"]["rulebook"] == EDITION
+    assert table.view()["last"]["rulebook"] == WPA_EDITION
 
 
 @pytest.mark.parametrize("call", [1, 8])
@@ -332,7 +333,7 @@ def test_wpa_restart_retry_undo_and_delayed_phone_commands(table, store, clock, 
     assert rack_score(table)["rack"]["breaking"] and rack_score(table)["turn"] == ana
     ok(send(table, "end", winner=None))
     ok(send(table, "rematch", breaker=bor))
-    assert table.view()["game"]["rulebook"] == EDITION
+    assert table.view()["game"]["rulebook"] == WPA_EDITION
     assert not rack_action(table, game=game_id, potted=[2])["ok"]
 
 
@@ -340,7 +341,7 @@ def test_wpa_tournament_advances_using_the_rack_winner(table):
     ok(send(table, "new_game"))
     players = add_players(table, "Ana", "Bor")
     ok(send(table, "cancel"))
-    ok(send(table, "draw_tournament", kind="8-ball", rulebook=EDITION, players=players))
+    ok(send(table, "draw_tournament", kind="8-ball", rulebook=WPA_EDITION, players=players))
     first, second = table.view()["tournament"]["rounds"][0][0]["players"]
     ok(send(table, "start_match", match=0, breaker=first))
     ok(rack_action(table, potted=[1]))
@@ -360,7 +361,7 @@ def test_wpa_today_tally_and_new_games_use_the_current_edition(table, store, clo
     ok(rack_action(table, potted=[8], mode="obvious", ball=8))
     ok(send(table, "end", winner=ana))
     assert table.view()["last"]["today"] == [1, 0]
-    monkeypatch.setattr("eight_ball.EDITION", "2027-01-01")
+    monkeypatch.setitem(GAME_KINDS, "8-ball", replace(GAME_KINDS["8-ball"], rules_edition="2027-01-01"))
     ok(send(table, "rematch", breaker=bor))
     assert table.view()["game"]["rulebook"] == "2027-01-01"
     ok(send(table, "end", winner=None))
@@ -371,6 +372,170 @@ def test_wpa_today_tally_and_new_games_use_the_current_edition(table, store, clo
         ok(send(table, "pick", player=player))
     ok(send(table, "start"))
     assert table.view()["game"]["today"] == [0, 1]
+
+
+def ruling(table, action, **args):
+    revision = args.pop("revision", rack_score(table)["rack"]["revision"])
+    return send(table, "rack", revision=revision, ruling=action, **args)
+
+
+def confirm_shot(table, first=1, pocketed=(), off_table=(), **args):
+    return ruling(table, "shot", first=first, pocketed=list(pocketed), off_table=list(off_table), **args)
+
+
+def undo_ruling(table):
+    ok(ruling(table, "undo", event=rack_score(table)["rack"]["last_action"]["id"]))
+
+
+def test_wpa_combination_wins_and_can_be_corrected_before_saving(table, store, clock):
+    ana, bor = start(table, "Ana", "Bor", kind="9-ball", rulebook=WPA_EDITION)
+    rack = rack_score(table)["rack"]
+    assert rack["edition"] == WPA_EDITION and rack["target"] == 1
+    assert rack["ball_in_hand"] == "head_string"
+    assert not send(table, "pot", player=ana)["ok"]
+    assert not confirm_shot(table, pocketed=(1, 1))["ok"]
+    assert not confirm_shot(table, pocketed=(1,), off_table=(1,))["ok"]
+    ok(confirm_shot(table, pocketed=(1, 4)))
+    assert rack_score(table)["turn"] == ana
+    assert rack_score(table)["rack"]["target"] == 2
+    assert not confirm_shot(table, first=4, pocketed=(9,))["ok"]
+    ok(confirm_shot(table, first=2, pocketed=(9,)))
+    assert rack_score(table)["rack"]["winner"] == ana
+    assert not send(table, "end", winner=bor)["ok"]
+    assert not ruling(table, "abandon")["ok"]
+
+    table = Table(store, clock=clock)
+    rack = rack_score(table)["rack"]
+    named = rack["last_action"]["id"]
+    assert not ruling(table, "undo", event=named - 1)["ok"]
+    undo_ruling(table)
+    assert not ruling(table, "undo", event=named)["ok"]
+    assert rack_score(table)["rack"]["winner"] is None
+    ok(confirm_shot(table, first=3, pocketed=(9,)))
+    rack = rack_score(table)["rack"]
+    assert rack["target"] == 2 and rack["history"][-1]["spot_nine"]
+    assert rack["history"][-1]["foul"] == "wrong_ball"
+    assert rack_score(table)["turn"] == bor and rack["ball_in_hand"] == "anywhere"
+    ok(confirm_shot(table, first=2, pocketed=(9,)))
+    ok(ruling(table, "save"))
+    assert table.view()["last"]["winner"] == bor
+
+
+def test_wpa_break_and_push_out_choices(table):
+    ana, bor = start(table, "Ana", "Bor", kind="9-ball", rulebook=WPA_EDITION)
+    assert not ruling(table, "push_out")["ok"]
+    assert not confirm_shot(table)["ok"]  # a dry break needs a rail ruling
+    ok(confirm_shot(table, rails=3))
+    rack = rack_score(table)["rack"]
+    assert rack["history"][-1]["foul"] == "bad_break"
+    assert rack["ball_in_hand"] == "anywhere" and not rack["push_available"]
+    undo_ruling(table)
+    ok(confirm_shot(table, rails=4))
+    assert rack_score(table)["turn"] == bor and rack_score(table)["rack"]["push_available"]
+    ok(ruling(table, "push_out"))
+    ok(confirm_shot(table, first=8, pocketed=(5, 9)))
+    rack = rack_score(table)["rack"]
+    assert rack["push_choice"] and rack["history"][-1]["spot_nine"]
+    assert 5 not in rack["remaining"] and rack["target"] == 1
+    assert rack_score(table)["turn"] == ana and rack["ball_in_hand"] is None
+    assert not confirm_shot(table, rails=1)["ok"]
+    ok(ruling(table, "take"))
+    assert rack_score(table)["turn"] == ana
+    undo_ruling(table)
+    ok(ruling(table, "hand_back"))
+    assert rack_score(table)["turn"] == bor and not rack_score(table)["rack"]["push_available"]
+
+    undo_ruling(table)
+    undo_ruling(table)
+    ok(confirm_shot(table, first=None, off_table=(3, 9)))
+    rack = rack_score(table)["rack"]
+    assert rack["history"][-1]["foul"] == "off_table"
+    assert rack["history"][-1]["spot_nine"] and 3 not in rack["remaining"]
+    assert not rack["push_choice"] and rack["ball_in_hand"] == "anywhere"
+
+
+def test_wpa_three_foul_loss_requires_a_warning_and_streaks_are_per_player(table):
+    ana, bor = start(table, "Ana", "Bor", kind="9-ball", rulebook=WPA_EDITION)
+    ok(confirm_shot(table, foul="cue_ball"))
+    ok(confirm_shot(table, rails=0))
+    ok(confirm_shot(table, foul="double_hit"))
+    ok(confirm_shot(table, rails=1))  # Bor's legal shot resets only Bor's streak
+    rack = rack_score(table)["rack"]
+    assert rack["needs_warning"] and not rack["warned"]
+    assert [p["consecutive"] for p in rack_score(table)["players"]] == [2, 0]
+    ok(confirm_shot(table, first=None))
+    assert rack_score(table)["rack"]["winner"] is None
+    assert rack_score(table)["players"][0]["consecutive"] == 2
+    ok(confirm_shot(table, rails=1))
+    ok(ruling(table, "warn"))
+    assert rack_score(table)["rack"]["warned"]
+    ok(confirm_shot(table, first=None))
+    assert rack_score(table)["rack"]["winner"] == bor
+    undo_ruling(table)
+    assert rack_score(table)["rack"]["warned"] and rack_score(table)["turn"] == ana
+    ok(confirm_shot(table, rails=1))
+    assert rack_score(table)["players"][0]["consecutive"] == 0
+
+
+def test_wpa_detections_attach_by_key_and_retries_and_stale_rulings_cannot_duplicate(store, clock):
+    shots = ShotReplay(clock=clock, trails=False)
+    table = Table(store, shots, clock=clock)
+    start(table, "Ana", "Bor", kind="9-ball", rulebook=WPA_EDITION)
+    now = clock.now
+    crossing = shots.add(Shot(now - 1, now + 1), now=now + 1)
+    assert rack_score(table)["rack"]["candidates"] == []
+    clock.now += 3
+    clip = shots.add(Shot(now + 1, now + 2), now=clock.now)
+    assert rack_score(table)["rack"]["candidates"] == [clip.key]
+    assert not confirm_shot(table, pocketed=(1,), replay=crossing.key)["ok"]
+    assert rack_score(table)["shots"] == 0
+    command = dict(revision="0:0", command_id="confirmed-01", replay=clip.key, pocketed=(1,))
+    ok(confirm_shot(table, **command))
+    assert confirm_shot(table, **command)["repeat"]
+    assert not confirm_shot(table, revision="0:0", first=2, pocketed=(2,))["ok"]
+    assert not confirm_shot(table, first=2, pocketed=(2,), replay=clip.key)["ok"]
+    ok(send(table, "rack_replay", replay=clip.key))
+    undo_ruling(table)
+    assert not confirm_shot(table, revision="0:0", pocketed=(1,))["ok"]
+    ok(confirm_shot(table, pocketed=(1,), replay=clip.key))
+    assert rack_score(table)["shots"] == 1
+
+
+def test_wpa_replay_candidates_follow_shots_instead_of_confirmation_times(store, clock):
+    shots = ShotReplay(clock=clock, trails=False)
+    table = Table(store, shots, clock=clock)
+    start(table, "Ana", "Bor", kind="9-ball", rulebook=WPA_EDITION)
+    start_time = clock.now
+    clock.now += 3
+    first = shots.add(Shot(start_time + 1, start_time + 2), now=clock.now)
+    clock.now += 2
+    second = shots.add(Shot(start_time + 3, start_time + 4), now=clock.now)
+
+    assert rack_score(table)["rack"]["candidates"] == [first.key, second.key]
+    ok(confirm_shot(table, pocketed=(1,), replay=first.key))
+    assert rack_score(table)["rack"]["candidates"] == [second.key]
+    ok(confirm_shot(table, first=2, pocketed=(2,), replay=second.key))
+    assert [shot["result"]["replay"] for shot in rack_score(table)["rack"]["history"]] == [
+        first.key,
+        second.key,
+    ]
+    assert rack_score(table)["rack"]["candidates"] == []
+    undo_ruling(table)
+    assert rack_score(table)["rack"]["candidates"] == [second.key]
+
+
+def test_wpa_tournament_advances_only_when_the_rack_result_is_saved(table):
+    ok(send(table, "new_game"))
+    players = add_players(table, "Ana", "Bor")
+    ok(send(table, "cancel"))
+    ok(send(table, "draw_tournament", kind="9-ball", rulebook=WPA_EDITION, players=players))
+    first = table.view()["tournament"]["rounds"][0][0]["players"][0]
+    ok(send(table, "start_match", match=0, breaker=first))
+    ok(confirm_shot(table, pocketed=(9,)))
+    assert table.view()["tournament"]["winner"] is None
+    ok(ruling(table, "save"))
+    assert table.view()["tournament"]["winner"] == first
+    assert table.view()["last"]["winner"] == first
 
 
 def test_a_whole_game_from_the_remote(table, clock):

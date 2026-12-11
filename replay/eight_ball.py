@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from score import FOUL_KINDS, Side
 from store import Game, RackEvent
 
-EDITION = "2026-10-21"
 GROUPS = {"solids": frozenset(range(1, 8)), "stripes": frozenset(range(9, 16))}
 BALLS = frozenset(range(1, 16))
 POCKETS = ("head-left", "head-right", "side-left", "side-right", "foot-left", "foot-right")

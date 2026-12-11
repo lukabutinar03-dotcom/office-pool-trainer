@@ -1,10 +1,8 @@
 """The kinds of game played on the table, the balls each one uses and how it is scored.
 
-One entry per kind in `GAME_KINDS`. The rest of the app reads everything that differs between kinds from here,
-never a kind's name: the remote's choice of game and its buttons (a *Potted* button, or one per ball with its
-points), the penalties a foul can give, whether the score is balls or points, the word for a run ("break" in
-snooker), and the balls the virtual table expects. So a new kind of game is one new entry here, and nothing
-else changes (the database keeps any kind and ball name; the app checks them against this list).
+One entry per kind in `GAME_KINDS`. It supplies the remote's game choices and scoring buttons, the foul
+penalties, the word for a run ("break" in snooker), and the balls the virtual table expects. Kinds with a
+rulebook edition also apply their discipline's rules to confirmed shots.
 
 Each ball has the colour it is made in, which tells the balls apart on the table camera (see layout.py), and
 for pool its number and whether it is striped. The colours are the usual ones of a pool or snooker set; the
@@ -70,6 +68,8 @@ class GameKind:
     points: bool = False  # scored in points (pots and foul penalties), not balls potted
     penalties: tuple[int, ...] = ()  # the points a foul can give the opponent, the first by default; () none
     run: str = "run"  # what the score of one visit to the table is called ("break" in snooker)
+    rack_engine: str | None = None  # engine for the optional confirmed-shot rules
+    rules_edition: str | None = None  # a named rulebook for confirmed-shot scoring
 
     def __post_init__(self) -> None:
         # A kind scored in points names the ball on every pot, so each ball but the cue ball needs points;
@@ -126,11 +126,23 @@ def pool_ball(number: int) -> BallType:
     return BallType(str(number), POOL_COLOURS[number - 8 if stripe else number], number=number, stripe=stripe)
 
 
+WPA_EDITION = "2026-10-21"
+
 GAME_KINDS: dict[str, GameKind] = {
     kind.name: kind
     for kind in (
-        GameKind("8-ball", (CUE_BALL, *(pool_ball(n) for n in range(1, 16)))),
-        GameKind("9-ball", (CUE_BALL, *(pool_ball(n) for n in range(1, 10)))),
+        GameKind(
+            "8-ball",
+            (CUE_BALL, *(pool_ball(n) for n in range(1, 16))),
+            rack_engine="eight_ball",
+            rules_edition=WPA_EDITION,
+        ),
+        GameKind(
+            "9-ball",
+            (CUE_BALL, *(pool_ball(n) for n in range(1, 10))),
+            rack_engine="nine_ball",
+            rules_edition=WPA_EDITION,
+        ),
         GameKind(
             "snooker",
             (

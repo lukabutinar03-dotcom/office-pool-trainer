@@ -85,6 +85,10 @@ class ReplayArchive:
                     PRIMARY KEY (replay, feed, position)
                 ) WITHOUT ROWID;
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(replays)")}
+            if "replay_key" not in columns:
+                db.execute("ALTER TABLE replays ADD COLUMN replay_key TEXT")
+            db.execute("CREATE INDEX IF NOT EXISTS replay_keys ON replays (replay_key)")
         self._latest_saved: tuple[Clip, int] | None = None
         self._stopping = threading.Event()
         self._capture = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-capture")
@@ -142,7 +146,8 @@ class ReplayArchive:
 
             with self._connect() as db, db:
                 replay = db.execute(
-                    "INSERT INTO replays (recorded_at, duration) VALUES (?, ?)", (recorded_at, clip.duration)
+                    "INSERT INTO replays (recorded_at, duration, replay_key) VALUES (?, ?, ?)",
+                    (recorded_at, clip.duration, clip.key),
                 ).lastrowid
                 db.executemany(
                     "INSERT INTO frames (replay, feed, position, jpeg) VALUES (?, ?, ?, ?)",
@@ -188,3 +193,10 @@ class ReplayArchive:
             for row in chain((first,), rows):
                 frames.setdefault(row["feed"], []).append((row["position"], row["jpeg"]))
             return SavedReplay(first["id"], first["duration"], frames)
+
+    def load_key(self, key: str) -> SavedReplay | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT id FROM replays WHERE replay_key = ? ORDER BY id DESC LIMIT 1", (key,)
+            ).fetchone()
+        return None if row is None else self.load(row["id"])

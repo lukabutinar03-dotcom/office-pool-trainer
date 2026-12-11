@@ -370,13 +370,27 @@ function scoreMeta(g, i, rules) {
   const s = g.score;
   const p = s.players[i];
   const parts = [];
-  const group = s.rack?.groups[p.id];
+  const group = s.rack?.groups?.[p.id];
   if (group) {
     const { remaining } = s.rack.group_balls.find((entry) => entry.group === group);
     parts.push(`${group === "solids" ? "Solids" : "Stripes"} · ${remaining.join(", ") || "cleared"}`);
   }
   if (s.turn === p.id && s.run) parts.push(`${rules?.run || "run"} ${s.run}`);
   if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
+  if (p.consecutive === 2) parts.push("on two fouls");
+  return parts.join(" · ");
+}
+
+function nineBallRackStatus(g) {
+  const rack = g.score.rack;
+  const last = rack.history.at(-1);
+  if (rack.winner) return `${g.players.find((p) => p.id === rack.winner).name} wins the rack · ${last.text}`;
+  const parts = [];
+  if (last?.spot_nine) parts.push("Spot the 9-ball");
+  if (rack.push_choice) parts.push("Choose who shoots after the push-out");
+  else if (rack.push_declared) parts.push("Push-out declared");
+  else parts.push(`First contact · ${rack.target}-ball`);
+  if (rack.ball_in_hand) parts.push(rack.ball_in_hand === "head_string" ? "Ball in hand above head string" : "Ball in hand");
   return parts.join(" · ");
 }
 
@@ -386,7 +400,7 @@ function remoteBox() {
 }
 
 function gameLabel(game) {
-  return game.rulebook ? "WPA 8-ball" : game.kind;
+  return game.rulebook ? `WPA ${game.kind}` : game.kind;
 }
 
 function freeStrip(t, status) {
@@ -441,6 +455,7 @@ function playingStrip(t) {
 }
 
 function rackStatus(game, rack) {
+  if (game.kind === "9-ball") return nineBallRackStatus(game);
   if (rack.winner !== null) return `${game.players.find((p) => p.id === rack.winner).name} won the rack`;
   if (rack.choices.length) return rack.notice;
   if (rack.breaking) return "Break · ball in hand above the Head String";
