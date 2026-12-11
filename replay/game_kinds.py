@@ -68,6 +68,7 @@ class GameKind:
     points: bool = False  # scored in points (pots and foul penalties), not balls potted
     penalties: tuple[int, ...] = ()  # the points a foul can give the opponent, the first by default; () none
     run: str = "run"  # what the score of one visit to the table is called ("break" in snooker)
+    rack_engine: str | None = None  # engine for the optional confirmed-shot rules
     rules_edition: str | None = None  # a named rulebook for confirmed-shot scoring
 
     def __post_init__(self) -> None:
@@ -125,14 +126,23 @@ def pool_ball(number: int) -> BallType:
     return BallType(str(number), POOL_COLOURS[number - 8 if stripe else number], number=number, stripe=stripe)
 
 
-WPA_NINE_BALL = "9-ball (WPA)"
-WPA_EDITION = "WPA 2026-10-21"
+WPA_EDITION = "2026-10-21"
 
 GAME_KINDS: dict[str, GameKind] = {
     kind.name: kind
     for kind in (
-        GameKind("8-ball", (CUE_BALL, *(pool_ball(n) for n in range(1, 16)))),
-        GameKind("9-ball", (CUE_BALL, *(pool_ball(n) for n in range(1, 10)))),
+        GameKind(
+            "8-ball",
+            (CUE_BALL, *(pool_ball(n) for n in range(1, 16))),
+            rack_engine="eight_ball",
+            rules_edition=WPA_EDITION,
+        ),
+        GameKind(
+            "9-ball",
+            (CUE_BALL, *(pool_ball(n) for n in range(1, 10))),
+            rack_engine="nine_ball",
+            rules_edition=WPA_EDITION,
+        ),
         GameKind(
             "snooker",
             (
@@ -149,7 +159,6 @@ GAME_KINDS: dict[str, GameKind] = {
             penalties=(4, 5, 6, 7),
             run="break",
         ),
-        GameKind(WPA_NINE_BALL, (CUE_BALL, *(pool_ball(n) for n in range(1, 10))), rules_edition=WPA_EDITION),
     )
 }
 

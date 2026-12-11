@@ -102,6 +102,20 @@ button.end { justify-content: center; background: transparent; border: 1.5px sol
 }
 .chips button[aria-pressed="true"] { background: var(--text-strong); color: #000; border-color: var(--text-strong); }
 
+.rack-section { display: grid; gap: 6px; }
+.rack-section p { margin: 0; }
+.rack-field { display: grid; gap: 6px; }
+.rack-field select {
+  min-height: 48px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-strong);
+  font: inherit;
+}
+
 .players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .players .add, .players form { grid-column: 1 / -1; }
 .players button { min-width: 0; flex-wrap: wrap; }

@@ -369,13 +369,18 @@ function scoreMeta(g, i, rules) {
   const s = g.score;
   const p = s.players[i];
   const parts = [];
+  const group = s.rack?.groups?.[p.id];
+  if (group) {
+    const { remaining } = s.rack.group_balls.find((entry) => entry.group === group);
+    parts.push(`${group === "solids" ? "Solids" : "Stripes"} · ${remaining.join(", ") || "cleared"}`);
+  }
   if (s.turn === p.id && s.run) parts.push(`${rules?.run || "run"} ${s.run}`);
   if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
   if (p.consecutive === 2) parts.push("on two fouls");
   return parts.join(" · ");
 }
 
-function rackStatus(g) {
+function nineBallRackStatus(g) {
   const rack = g.score.rack;
   const last = rack.history.at(-1);
   if (rack.winner) return `${g.players.find((p) => p.id === rack.winner).name} wins the rack · ${last.text}`;
@@ -393,6 +398,10 @@ function remoteBox() {
   return el("div", { className: "remote" }, qr(), el("p", { textContent: "Scan for remote" }));
 }
 
+function gameLabel(game) {
+  return game.rulebook ? `WPA ${game.kind}` : game.kind;
+}
+
 function freeStrip(t, status) {
   const localOnly = remoteNote(status);
   const join = localOnly || "Scan the QR code or open ";
@@ -407,7 +416,7 @@ function freeStrip(t, status) {
       ? `${winner.name} beat ${winner.id === a.id ? b.name : a.name}`
       : `${a.name} vs ${b.name}, no result`;
     text.append(
-      el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
+      el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${gameLabel(last)} · ${minutes(last.duration)}`),
     );
   }
   return el("div", { className: "free" }, localOnly ? null : qr(), text);
@@ -421,7 +430,7 @@ function setupStrip(t) {
     "div",
     { className: "game" },
     playerBox(name(s.picked[0]), meta(s.picked[0])),
-    middle(`New game · ${s.kind}`, null, "Choose on the remote"),
+    middle(`New game · ${gameLabel(s)}`, null, "Choose on the remote"),
     playerBox(name(s.picked[1]), meta(s.picked[1]), { right: true }),
     remoteBox(),
   );
@@ -431,14 +440,30 @@ function playingStrip(t) {
   const g = t.game;
   const [a, b] = g.players;
   const s = g.score;
+  const rack = s.rack;
   const box = (p, i) =>
-    playerBox(p.name, scoreMeta(g, i, t.rules?.[g.kind]), { right: i === 1, score: s.players[i].score, turn: s.turn === p.id });
+    playerBox(p.name, scoreMeta(g, i, t.rules?.[g.kind]), {
+      right: i === 1, score: s.players[i].score, turn: s.turn === p.id && (!rack || rack.winner === null),
+    });
   // With the scores either side, today's tally is smaller so it doesn't read as a third score.
-  const clock = middle(g.kind, `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed),
-    s.rack ? rackStatus(g) : tapText(s.last_tap));
+  const clock = middle(gameLabel(g), `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed),
+    rack ? rackStatus(g, rack) : tapText(s.last_tap));
   clock.querySelector(".tally").classList.add("small");
   clock.querySelector(".clock").dataset.clock = "game";
   return el("div", { className: "game" }, box(a, 0), clock, box(b, 1), remoteBox());
+}
+
+function rackStatus(game, rack) {
+  if (game.kind === "9-ball") return nineBallRackStatus(game);
+  if (rack.winner !== null) return `${game.players.find((p) => p.id === rack.winner).name} won the rack`;
+  if (rack.choices.length) return rack.notice;
+  if (rack.breaking) return "Break · ball in hand above the Head String";
+  if (rack.placement === "anywhere") return "Ball in hand anywhere";
+  if (rack.placement === "head_string") {
+    return [rack.notice, "Ball in hand above the Head String"].filter(Boolean).join(" ");
+  }
+  if (rack.notice) return rack.notice;
+  return Object.keys(rack.groups).length ? null : "Open table";
 }
 
 function overStrip(t) {
@@ -450,7 +475,7 @@ function overStrip(t) {
   return el(
     "div",
     { className: "over" },
-    el("p", { className: "k", textContent: `Game over · ${last.kind}` }),
+    el("p", { className: "k", textContent: `Game over · ${gameLabel(last)}` }),
     el("p", { className: "who", textContent: winner ? `${winner.name} wins` : "No result" }),
     el(
       "p",

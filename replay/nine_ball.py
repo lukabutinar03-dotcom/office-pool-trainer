@@ -62,13 +62,10 @@ class Rack:
         self.run = 0
         self.rulings: list[Ruling] = []
         self.shot_events: list[RackEvent] = []
-        self.revision = events[-1].id if events else 0
-        self.actions: list[RackEvent] = []
-        for event in events:
-            if event.action == "undo":
-                self.actions.pop()
-            else:
-                self.actions.append(event)
+        self.actions = [event for event in events if not event.undone]
+        newest = events[-1].id if events else 0
+        last = self.actions[-1].id if self.actions else 0
+        self.revision = f"{newest}:{last}"
         for event in self.actions:
             if event.action == "shot":
                 self._apply_shot(event, ShotResult(**event.detail))
@@ -92,9 +89,10 @@ class Rack:
     def validate(self, action: str, data: dict, replays: dict[str, float]) -> dict:
         """Validate one event before it is added to the rack's history."""
         if action == "undo":
-            if not self.actions or self.actions[-1].id != data.get("event"):
+            target = data.get("event")
+            if type(target) is not int or not self.actions or self.actions[-1].id != target:
                 raise InvalidRackAction("That action is no longer the most recent one.")
-            return {}
+            return {"event": self.actions[-1].id}
         if self.winner is not None:
             raise InvalidRackAction("The rack is decided. Save the result or undo the last shot.")
         if action in ("take", "hand_back"):
@@ -149,10 +147,9 @@ class Rack:
             raise InvalidRackAction("Confirm whether the shot met the rail requirement.")
         replay = data.get("replay")
         if replay is not None:
-            used = [r.result.replay for r in self.rulings if r.result.replay is not None]
             if not isinstance(replay, str) or replay not in replays:
                 raise InvalidRackAction("This replay is not from the current rack.")
-            if used and replays[replay] <= replays[used[-1]]:
+            if replay not in self.replay_candidates(replays):
                 raise InvalidRackAction("That detection is already scored or precedes a scored detection.")
         return ShotResult(first, pocketed, off_table, rails, foul, replay)
 
@@ -222,10 +219,10 @@ class Rack:
         self.rulings.append(Ruling(event.id, shooter, text, foul, push, spot, result))
         self.shot_events.append(event)
 
-    def replay_candidate(self, detections: dict[str, float]) -> str | None:
-        """Offer a detection only if it began after the previous confirmed result."""
-        if not detections:
-            return None
-        latest = next(reversed(detections))
-        last_confirmed = self.shot_events[-1].made_at if self.shot_events else self.game.started_at
-        return latest if detections[latest] >= last_confirmed else None
+    def replay_candidates(self, detections: dict[str, float]) -> list[str]:
+        """Offer unused detections in capture order, after the last attached replay."""
+        latest = next((r.result.replay for r in reversed(self.rulings) if r.result.replay is not None), None)
+        keys = list(detections)
+        if latest is None:
+            return keys
+        return keys[keys.index(latest) + 1 :] if latest in detections else []

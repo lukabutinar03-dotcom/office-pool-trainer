@@ -155,6 +155,7 @@ function show(next) {
   const changed = !view || next.version !== view.version || next.settings !== view.settings
     || next.game_over !== view.game_over;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
+  if (view?.game?.score?.rack?.revision !== next.game?.score?.rack?.revision) local = null;
   if (local === "cancel-tournament" && next.version !== view.version) local = null;
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
@@ -181,6 +182,9 @@ const CONFIRMATIONS = {
   foul: "Foul recorded.",
   foul_detail: "Foul updated.",
   swap: "Turn changed.",
+  rack_shot: "Shot confirmed.",
+  rack_choice: "Break decision saved.",
+  rack_undo: "Rack action undone.",
   undo: "Last action undone.",
   add_player: "Player added.",
 };
@@ -241,7 +245,7 @@ function renderIdle(box, actions) {
   const canRematch = last && !last.tournament_match;
   if (view.game_over && last) {
     const winner = last.players.find((p) => p.id === last.winner);
-    header(`${last.kind} · game over`, winner ? `${winner.name} won` : "No result");
+    header(`${gameLabel(last)} · game over`, winner ? `${winner.name} won` : "No result");
   } else {
     header("Table's free", "Play a game");
   }
@@ -255,7 +259,7 @@ function renderIdle(box, actions) {
   if (local === "rematch" && canRematch) {
     // 0003 point 5: same players, same game; the loser of the last game breaks unless they choose otherwise.
     const loser = last.players.find((p) => p.id !== last.winner && last.winner !== null);
-    box.append(el("h2", { textContent: `Rematch · ${last.kind} · who breaks?` }));
+    box.append(el("h2", { textContent: `Rematch · ${gameLabel(last)} · who breaks?` }));
     for (const p of last.players) {
       box.append(
         button(p.name, () => send("rematch", { breaker: p.id }), {
@@ -272,7 +276,7 @@ function renderIdle(box, actions) {
   if (!view.tournament || view.tournament.winner !== null) {
     actions.append(button("New tournament", () => {
       tournamentPicks.clear();
-      tournamentKind = view.kinds[0];
+      tournamentKind = gameOptions()[0].value;
       local = "tournament";
       render();
     }, { disabled: view.players.length < 2 }));
@@ -280,7 +284,7 @@ function renderIdle(box, actions) {
   if (canRematch) {
     box.append(
       button(`Rematch · ${last.players[0].name} vs ${last.players[1].name}`, () => ((local = "rematch"), render()), {
-        hint: last.kind,
+        hint: gameLabel(last),
       }),
     );
   }
@@ -290,15 +294,29 @@ function renderIdle(box, actions) {
 const tournamentPicks = new Set();
 let tournamentKind;
 
+function gameLabel(game) {
+  return game.rulebook ? `WPA ${game.kind}` : game.kind;
+}
+
+function gameOptions() {
+  return view.kinds.flatMap((kind) => view.rulebooks?.[kind]
+    ? [
+      { kind, label: `WPA ${kind}`, rulebook: view.rulebooks[kind], value: `wpa-${kind}` },
+      { kind, label: `Casual ${kind}`, value: kind },
+    ]
+    : [{ kind, label: kind, value: kind }]);
+}
+
 function renderDraw(box, actions) {
   header("Tournament", "Draw pairings");
   const kind = el("select", { "aria-label": "Game type" });
-  for (const value of view.kinds) kind.append(el("option", { value, textContent: value }));
+  for (const { value, label } of gameOptions()) kind.append(el("option", { value, textContent: label }));
   kind.value = tournamentKind;
   kind.addEventListener("change", () => { tournamentKind = kind.value; });
   box.append(kind, el("p", { textContent: "Pick 2 to 16 players for a single-elimination draw." }));
   const submit = button("Draw pairings", () => {
-    send("draw_tournament", { kind: tournamentKind, players: [...tournamentPicks] });
+    const { kind, rulebook } = gameOptions().find(({ value }) => value === tournamentKind);
+    send("draw_tournament", { kind, rulebook, players: [...tournamentPicks] });
   }, { cls: "go", disabled: tournamentPicks.size < 2 });
   const players = el("div", { className: "tournament-picks" });
   for (const player of view.players) {
@@ -349,9 +367,9 @@ function renderSetup(box, actions) {
   box.append(el("h2", { textContent: "Game type" }));
 
   const kinds = el("div", { className: "chips" });
-  for (const kind of view.kinds) {
-    const b = button(kind, () => send("kind", { kind }));
-    b.setAttribute("aria-pressed", String(kind === setup.kind));
+  for (const { kind, label, rulebook } of gameOptions()) {
+    const b = button(label, () => send("kind", { kind, rulebook }));
+    b.setAttribute("aria-pressed", String(kind === setup.kind && rulebook === setup.rulebook));
     kinds.append(b);
   }
   box.append(kinds);
@@ -526,12 +544,16 @@ function foulDetail(game, tap) {
 function renderPlaying(box, actions) {
   const game = view.game;
   const score = game.score;
-  header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End game" : game.kind);
-
   if (score.rack) {
-    renderNineBall(box, actions, game);
+    if (game.kind === "9-ball") {
+      header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End rack" : gameLabel(game));
+      nineBall.render(box, actions, game);
+    } else {
+      renderEightBall(box, actions, game);
+    }
     return;
   }
+  header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End game" : game.kind);
 
   if (local === "end") {
     // The player ahead is already selected (0002 point 5).

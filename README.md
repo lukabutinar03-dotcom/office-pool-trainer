@@ -89,17 +89,26 @@ you can line up the next shot.
 
 ### The phone remote
 On a phone connected to the office Wi-Fi, scan the QR code or enter the address under the table picture.
-In the remote, tap *Start game*, choose 8-ball, 9-ball or snooker, tap two players (or *Add
+In the remote, tap *Start game*, choose WPA or Casual 8-ball, WPA or Casual 9-ball, or snooker, tap two players (or *Add
 player* and type a name), choose who breaks, and tap *Start game* at the bottom. During play, the table
 screen shows the scores, today's tally and the game clock. The remote also has *Replay last shot*,
-*Skip replay* and *End game*,
+*Skip replay* and, for casual scoring, *End game*,
 which asks who won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
 remote offers *Rematch* with the same players. Any number of phones can be remotes at once; a tap sent from an
 out-of-date view is refused and the phone redraws. Multiple phones can still record pots and fouls
 in the same rack, and a delayed scoring tap stays tied to that rack (see
 [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md), point 4).
 
-**Keeping score.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
+**WPA 8-ball.** Confirm one shot at a time on the phone. Select every ball pocketed or driven off the
+table and record any foul. Use *Confirm obvious pot* for an obvious shot. For an explicit call, select the
+intended ball and pocket and where the called ball went in if pocketed. Select *Declared safety* when the
+shooter called safety. After a dry break, say whether four object balls reached a rail.
+The app shows who shoots next, the balls remaining, and any break choice or ball-in-hand restriction.
+Use *Undo last action* to correct a shot or break choice, and *Save result* once the rack is decided.
+The scorekeeper judges the shot at the table. The camera is optional and supplies replays when available.
+[WPA Rules of Play, 21 October 2026](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=18)
+
+**Casual scoring.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
 under the player who fouled; then, if you like, tap what kind of foul it was (in snooker also the penalty, 4
 points unless you change it). *Undo* stays at the bottom of the remote and takes back the last action
 shown beside it. The app passes the turn when the balls stop after a shot with no *Potted* for the player
@@ -108,7 +117,7 @@ their current run (break in snooker). If the app missed a shot or saw one that w
 right and starts a fresh run for the player taking over (see
 [decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
 
-**WPA 9-ball.** Choose *9-ball (WPA)* to referee a rack from the phone. For each shot, confirm first
+**WPA 9-ball.** Choose *WPA 9-ball* to referee a rack from the phone. For each shot, confirm first
 contact, any pocketed or jumped balls, and any foul. The remote shows the lowest ball still on the
 table, ball in hand, when to spot the 9, and the push-out and two-foul warning options. A legal 9
 or a warned third consecutive foul decides the rack. Review the ruling, then tap *Save rack result*.
@@ -119,9 +128,9 @@ with the standard four-rail requirement on a dry break. *9-ball* uses casual sco
 
 **Tournaments.** With the table free, tap *New tournament* on the remote, choose the game and select
 2 to 16 existing players. The app draws a single-elimination bracket and assigns byes as needed.
-Start any pending match in the current round and use the normal scoring and *End game* controls.
-The table screen shows the pairings, results and eventual winner. Choosing *No result* makes that
-match available to play again. The bracket and any match in progress survive an app restart.
+Start any pending match in the current round and use the selected game's scoring controls.
+The table screen shows the pairings, results and eventual winner. Ending a match without a result makes
+it available to play again. The bracket and any match in progress survive an app restart.
 
 **Sound and animations.** The screen marks what just happened with a short animation: a ball drops past the
 score after a pot, the player's box flashes red after a foul, the player now at the table lights up green, the
