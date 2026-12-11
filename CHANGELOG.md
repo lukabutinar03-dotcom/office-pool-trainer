@@ -4,6 +4,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 ## [Unreleased]
 ### Fixed
 - Reduce false replays from racking, hand-placed balls that keep rolling, and small detection shifts near a resting ball (#52).
+- Saved shots open faster in the replay player.
 - Quickly restarting a replay triggers the fade and, when sound is enabled, the rewind effect again.
 - Reflections on the cloth and small lighting changes on the rail are less likely to register as balls (#52).
 - Balls that appear oval at an angle near a cushion stay visible as the camera exposure changes (#42).
