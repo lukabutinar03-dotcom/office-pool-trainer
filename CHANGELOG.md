@@ -17,6 +17,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ### Added
 - WPA 8-ball with confirmed shots, solids and stripes, break choices, ball in hand, and rack results (#119).
+- `--exposure`, `--white-balance` and `--gain` fix the table camera's picture settings, so ball and cloth colours no
+  longer drift with the camera's automatic settings (#129). Left out, the camera stays automatic as before.
 - Slow-motion playback at 0.75×, 0.5×, and 0.25× in the saved replay player (#114).
 - Score hand-marked clips for missed shots, splits, false replays, and merges with `find_shots.py` (#52).
 - Download any saved replay as an MP4 from the table screen, including both recorded camera views.

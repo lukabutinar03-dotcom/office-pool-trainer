@@ -169,6 +169,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--game` | The kind of game before the first one is played: `8-ball` (default), `9-ball` or `snooker` (for the virtual table) |
 | `--no-trails` | No ball trails on the shot replays |
 | `--shot-move`, `--shot-still`, `--cloth-hue`, `--ball-edge`, ... | How balls are found, when they count as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
+| `--exposure`, `--white-balance`, `--gain` | Fix the table camera's picture settings instead of leaving them automatic, so colours stay put (see [docs/camera.md](docs/camera.md#fixing-the-exposure-and-white-balance)) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
 | `--straighten [strength]` | Take the fisheye curve out of the table image, so the cushions are straight (see [docs/camera.md](docs/camera.md)) |
 | `--lens-centre x,y`, `--lens-focal`, `--tilt` | With `--straighten`: the table lens, measured already; see [docs/camera.md](docs/camera.md) |
