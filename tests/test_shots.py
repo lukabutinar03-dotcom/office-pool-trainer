@@ -323,6 +323,65 @@ def test_placing_the_cue_ball_by_hand_is_not_a_shot():
     assert len(shots) == 1
 
 
+def test_a_ball_released_by_hand_and_the_ball_it_hits_do_not_start_a_shot():
+    detector = ShotDetector(table=locked())
+    waiting = table([(270, 262, RED)])
+    release = table([(190, 262, WHITE), (270, 262, RED)])
+    cv2.rectangle(release, (156, 275), (180, H - 1), SKIN, -1)
+    frames = [waiting] * FPS * 2 + [release]
+    for i in range(1, 37):
+        x = 190 + min(68, 3 * i)
+        red_x = 270 + max(0, 3 * i - 68)
+        frames.append(table([(x, 262, WHITE), (red_x, 262, RED)]))
+    frames += [frames[-1]] * FPS * 2
+    for i, frame in enumerate(frames):
+        assert detector.update(i / FPS, frame) is None
+        assert not detector.moving
+
+    # The same ball can be struck after settling, with the bridge hand still near its starting spot.
+    frames = []
+    for i in range(1, 31):
+        frame = table([(258, 262, WHITE), (310 + 4 * i, 262, RED)])
+        cv2.rectangle(frame, (285, 275), (300, H - 1), SKIN, -1)
+        frames.append(frame)
+    frames += [frames[-1]] * FPS * 2
+    start = 2 + 37 / FPS + 2
+    shots = [shot for i, frame in enumerate(frames) if (shot := detector.update(start + i / FPS, frame))]
+    assert len(shots) == 1
+
+
+def test_a_cue_crossing_the_rail_does_not_hide_a_soft_shot():
+    detector = ShotDetector(table=locked())
+
+    def frame(cue_x: float) -> np.ndarray:
+        image = table([*STILL_BALLS, (cue_x, 200, WHITE)])
+        cv2.line(image, (0, 200), (142, 200), CUE, 3)
+        return image
+
+    roll = [frame(150 + 36 * (1 - (1 - i / 37) ** 2)) for i in range(1, 38)]
+    frames = [frame(150)] * 45 + roll + [roll[-1]] * 60
+    shots = [shot for i, image in enumerate(frames) if (shot := detector.update(i / FPS, image))]
+    assert len(shots) == 1
+
+
+def test_a_ball_released_beside_a_stationary_ball_is_still_handled():
+    detector = ShotDetector(table=locked())
+    waiting = table([(176, 262, RED)])
+    release = table([(176, 262, RED), (190, 262, WHITE)])
+    cv2.rectangle(release, (156, 275), (180, H - 1), SKIN, -1)
+    roll = [table([(176, 262, RED), (190 + 3 * i, 262, WHITE)]) for i in range(1, 37)]
+    frames = [waiting] * 45 + [release] + roll + [roll[-1]] * 60
+    assert all(detector.update(i / FPS, image) is None for i, image in enumerate(frames))
+
+
+def test_two_small_jumps_near_a_resting_position_do_not_start_a_shot(monkeypatch):
+    observed = [200.0] * 60 + [203.5] * 7 + [200.0] * 29 + [204.5] * 7 + [200.0] * 60
+    balls = iter(Balls(np.array([[x, 200.0]]), 12.0) for x in observed)
+    monkeypatch.setattr("shots.find_balls", lambda *args: next(balls))
+    _, found = run([table()] * len(observed))
+    assert found == []
+
+
 def test_a_shot_while_someone_moves_beside_the_table_ends_when_the_balls_stop():
     walking = [table(STILL_BALLS, person=4 * i) for i in seconds(1)]
     roll = rolling(3, person=120)

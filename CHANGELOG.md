@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Reduce false replays from racking, hand-placed balls that keep rolling, and small detection shifts near a resting ball (#52).
 - Saved shots open faster in the replay player.
 - Quickly restarting a replay triggers the fade and, when sound is enabled, the rewind effect again.
 - Reflections on the cloth and small lighting changes on the rail are less likely to register as balls (#52).
@@ -15,6 +16,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Score hand-marked clips for missed shots, splits, false replays, and merges with `find_shots.py` (#52).
 - Download any saved replay as an MP4 from the table screen, including both recorded camera views.
 - **Saved replays** on the table screen (#74). Every detected shot is saved automatically under `--data`.
   The latest 100 replays stay playable after a restart. Saving another replay removes the oldest one.
