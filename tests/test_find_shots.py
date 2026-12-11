@@ -1,6 +1,8 @@
+import json
+
 import cv2
 import pytest
-from find_shots import find_shots, learn_table, parse_args, read_frames, report
+from find_shots import find_shots, learn_table, main, parse_args, read_frames, report
 from frames import make_transform
 from shot_replay import ClipSettings
 from shots import ShotSettings
@@ -44,9 +46,30 @@ def test_report_without_shots():
     assert report([], [], ClipSettings()) == "no shots found"
 
 
+def test_benchmarks_a_clip_with_annotations(clip, tmp_path, monkeypatch, capsys):
+    marks = tmp_path / "marks.json"
+    marks.write_text('[{"start": 2, "end": 3}, {"start": 6, "end": 7, "note": "short shot"}]')
+    output = tmp_path / "results.json"
+    monkeypatch.setattr(
+        "sys.argv", ["find_shots.py", clip, "--annotations", str(marks), "--json", str(output)]
+    )
+
+    main()
+
+    text = capsys.readouterr().out
+    assert "2 marked, 2 detected, 1 missed, 0 split, 1 false replays, 0 merged" in text
+    assert "Missed marked shot 2 at 6.00-7.00 s (short shot)" in text
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert [shot["marks"] for shot in result["detected"]] == [[1], []]
+    assert result["fps"] == 15
+    assert result["duration"] == 16
+
+
 def test_args():
     args = parse_args(["clip.mp4", "--crop", "1,2,3,4", "--shot-still", "2"])
     assert (args.clip, args.crop, args.shot_still) == ("clip.mp4", (1, 2, 3, 4), 2.0)
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--json", "result.json"])
 
 
 def test_the_table_is_learnt_from_a_clip_of_the_empty_table():

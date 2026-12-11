@@ -233,3 +233,38 @@ many balls are found right now and how many are moving (`shots.balls`, `shots.mo
 `/api/layout` where they are, with the locked table's outline (the virtual table uses its bounding box, see
 `replay/layout.py`; `locked` is false while the table is still being learnt).
 Put the options that work into the task on the table PC with `-ExtraArgs` (see [deployment.md](deployment.md)).
+
+## Benchmarking continuous play
+
+Record a continuous clip from the table camera, including breaks, slow rolls, racking, ball placement,
+and gaps between shots. Footage from `/stream/table/live` has the same crop and straightening as the
+running app. Carry the matching `table.json` and `table-empty.png` together, or use `--empty` with
+a separate recording of the empty table made the same way. Leave a few seconds of still footage on
+both ends so the detector can start comparing frames and finish the last shot.
+
+Before looking at detector output, write down each actual stroke from the clip. Use the first ball
+movement and the final stop or pot, in seconds from the beginning of the file. List shots in order
+without overlaps. Keep racking and hand placements unmarked, and use an empty array for footage with
+no shots. An optional note helps find the shot later.
+
+```json
+[
+  {"start": 8.20, "end": 11.70, "note": "break"},
+  {"start": 19.10, "end": 20.60, "note": "slow roll along the rail"}
+]
+```
+
+```sh
+python replay/find_shots.py real-play.avi --table data/table.json --annotations marks.json --json results.json
+```
+
+Two movement intervals match when they overlap for at least half the shorter interval. Replay padding
+is ignored when matching. A marked shot with no match was **missed**. Multiple detector events linked
+to one marked shot are a **split**. An event with no marked shot is a **false replay**, and an event
+linked to several marked shots is a **merge**. One group can contain both a split and a merge.
+The report lists each discrepancy with clip times. The optional JSON keeps all event times, matches,
+and detector settings so the same footage and marks can be used to compare changes.
+
+This scores the detector events that can trigger replays. The screen may already be playing another
+shot when an event arrives. Video timestamps are treated as evenly spaced at the file's frame rate,
+so use a constant-frame-rate recording. Keep office footage on the table PC or share it privately.

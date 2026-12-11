@@ -17,14 +17,17 @@ already cropped and straightened, so without `--crop` or `--straighten`).
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import cv2
 import numpy as np
 from frames import make_transform
 from options import add_shot_options, check_shot_options, crop_arg, shot_settings
+from shot_benchmark import benchmark_report, load_marks, score_shots
 from shot_replay import ClipSettings, clip_for
 from shots import Shot, ShotDetector, ShotSettings, shrink
 from table_area import TableLock
@@ -36,6 +39,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the table image")
     p.add_argument("--crop", type=crop_arg, help="cut the table image to x,y,w,h (camera pixels)")
     p.add_argument("--moves", action="store_true", help="also list every second in which a ball moved")
+    p.add_argument("--annotations", type=Path, help="score against hand-marked shot intervals in a JSON file")
+    p.add_argument("--json", type=Path, help="write the benchmark results to a JSON file")
     empty = p.add_mutually_exclusive_group()
     empty.add_argument(
         "--empty", help="a clip of the empty table, filmed like the clip, to learn the table from"
@@ -44,6 +49,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     add_shot_options(p)
     args = p.parse_args(argv)
     check_shot_options(p, args)
+    if args.json and not args.annotations:
+        p.error("--json requires --annotations")
     return args
 
 
@@ -144,6 +151,7 @@ def main() -> None:
     transform = make_transform(args.rotate, args.crop)
     table = None
     try:
+        marks = load_marks(args.annotations) if args.annotations else None
         if args.table:
             table = TableLock.from_file(settings, Path(args.table))
             if table.area is None:
@@ -153,9 +161,21 @@ def main() -> None:
             if table is None:
                 sys.exit(f"no table found in {args.empty}: it needs 10 s of the empty table")
         shots, counts = find_shots(read_frames(args.clip, transform), fps, settings, table)
-    except OSError as e:
+        if marks is not None:
+            if not counts:
+                raise ValueError("the clip has no readable frames")
+            duration = len(counts) / fps
+            if marks and marks[-1][0].end > duration:
+                raise ValueError(f"the last marked shot ends after the decoded clip ({duration:.3f} s)")
+            result = score_shots(marks, shots)
+            if args.json:
+                result.update(fps=fps, duration=duration, shot_settings=asdict(settings))
+                args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    except (OSError, ValueError) as e:
         sys.exit(str(e))
     print(report(shots, counts, clip, fps, args.moves))
+    if marks is not None:
+        print(benchmark_report(result))
 
 
 if __name__ == "__main__":
