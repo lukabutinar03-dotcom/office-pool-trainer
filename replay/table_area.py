@@ -150,6 +150,8 @@ class TableArea:
         self.pocket_area: np.ndarray | None = None
         self.pocket_margin: np.ndarray | None = None
         self.pocket_zone: np.ndarray | None = None
+        self.hand_search: np.ndarray | None = None
+        self.hand_outside: np.ndarray | None = None
         self.empty_lab: np.ndarray | None = None
         self.empty_lightness = 0.0  # the median CIELAB lightness of `empty_lab` on `search`
         w, h = self.size
@@ -192,6 +194,12 @@ class TableArea:
         """Set the empty image and detector masks in this table's picture coordinates."""
         self.empty, self.search, self.centres = empty, search, centres
         self.pocket_area, self.pocket_margin, self.pocket_zone = pocket_area, pocket_margin, pocket_zone
+        # A reaching arm continues outside the ball search area. Keep enough of it to identify
+        # that crossing, while cutting disconnected foreground well beyond the rails.
+        reach = max(1, round(REACH * self.box[2]))
+        arm_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (6 * reach + 1, 6 * reach + 1))
+        self.hand_search = cv2.dilate(search, arm_kernel)
+        self.hand_outside = cv2.dilate(centres, np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)) == 0
         self.empty_lab = cv2.cvtColor(empty, cv2.COLOR_BGR2LAB).astype(np.float32)
         self.empty_lightness = float(np.median(self.empty_lab[::2, ::2, 0][search[::2, ::2] > 0]))
 
