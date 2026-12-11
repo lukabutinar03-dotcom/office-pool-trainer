@@ -367,9 +367,16 @@ class Store:
         rows = self._all("SELECT started_at FROM shots WHERE game_id = ? ORDER BY started_at", (game_id,))
         return [r["started_at"] for r in rows]
 
-    def wins(self, a: int, b: int, kind: str | None = None, since: float | None = None) -> tuple[int, int]:
-        """Games `a` and `b` won against each other (either way round), of one kind and since a moment if
-        given. Games ended with no result don't count."""
+    def wins(
+        self,
+        a: int,
+        b: int,
+        kind: str | None = None,
+        since: float | None = None,
+        *,
+        confirmed: bool | None = None,
+    ) -> tuple[int, int]:
+        """Games won between two players, optionally filtered by kind, date, and confirmed-shot scoring."""
         sql = (
             "SELECT winner_id, COUNT(*) AS n FROM games WHERE winner_id IS NOT NULL"
             " AND ((player1_id = ? AND player2_id = ?) OR (player1_id = ? AND player2_id = ?))"
@@ -381,5 +388,8 @@ class Store:
         if since is not None:
             sql += " AND ended_at >= ?"
             args.append(since)
+        if confirmed is not None:
+            sql += " AND (rulebook IS NOT NULL) = ?"
+            args.append(confirmed)
         counts = {r["winner_id"]: r["n"] for r in self._all(sql + " GROUP BY winner_id", tuple(args))}
         return counts.get(a, 0), counts.get(b, 0)

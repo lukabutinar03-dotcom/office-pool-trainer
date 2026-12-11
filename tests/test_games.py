@@ -3,6 +3,7 @@
 both count, and *Undo* takes back the tap it names. The turn rules themselves are in test_score.py."""
 
 import itertools
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -140,6 +141,10 @@ def test_tournament_rejects_duplicate_entrants_and_cancel_clears_draw(table):
     ok(send(table, "cancel"))
     assert not send(table, "draw_tournament", kind="8-ball", players=[first, first])["ok"]
     assert table.view()["tournament"] is None
+    ok(send(table, "draw_tournament", kind="8-ball", players=[first, second]))
+    assert not send(table, "draw_tournament", kind="8-ball", players=[first, second])["ok"]
+    ok(send(table, "clear_tournament"))
+    assert table.view()["tournament"] is None
 
 
 @pytest.fixture
@@ -165,6 +170,7 @@ def test_wpa_groups_follow_a_legal_call_and_track_incidental_balls(table, wpa):
     ok(rack_action(table, potted=[1, 15]))
     assert rack_score(table)["turn"] == ana
     assert not rack_score(table)["rack"]["groups"]
+    assert [p["score"] for p in rack_score(table)["players"]] == [None, None]
     ok(rack_action(table, potted=[2, 9], ball=2, mode="called", pocket="head-left", made_pocket="head-right"))
     assert rack_score(table)["turn"] == bor
     assert not rack_score(table)["rack"]["groups"]
@@ -180,10 +186,16 @@ def test_wpa_groups_follow_a_legal_call_and_track_incidental_balls(table, wpa):
     ok(rack_action(table, potted=[11], mode="safety"))
     assert rack_score(table)["turn"] == ana
     assert 11 not in rack_score(table)["rack"]["remaining"]
-    ok(rack_action(table, potted=[12], foul="cue_ball"))
+    ok(rack_action(table, potted=[12], off=[4]))
     assert rack_score(table)["turn"] == bor
     assert rack_score(table)["rack"]["placement"] == "anywhere"
     assert 12 not in rack_score(table)["rack"]["remaining"]
+    score = rack_score(table)
+    assert [p["score"] for p in score["players"]] == [4, 5]
+    assert score["leader"] == bor
+    assert score["players"][0]["foul_kinds"] == {"off_table": 1}
+    assert score["rack"]["last_event"]["potted"] == [12]
+    assert score["rack"]["last_event"]["foul"] == "off_table"
 
 
 @pytest.mark.parametrize(
@@ -218,6 +230,15 @@ def test_wpa_groups_follow_a_legal_call_and_track_incidental_balls(table, wpa):
             False,
         ),
         ({"off": [8, 1]}, ("spot_accept", "spot_head_string"), "spot_accept", True, "position", False),
+        ({"foul": "cue_ball"}, ("head_string",), "head_string", True, "head_string", False),
+        (
+            {"off": [8], "foul": "cue_ball"},
+            ("spot_head_string",),
+            "spot_head_string",
+            True,
+            "head_string",
+            False,
+        ),
         ({"foul": "other"}, ("accept", "head_string"), "head_string", True, "head_string", False),
         ({"off": [1]}, ("accept", "head_string"), "accept", True, "position", False),
     ],
@@ -274,7 +295,8 @@ def test_wpa_rack_win_or_loss_can_be_corrected_before_saving(table, wpa, clear_g
     assert table.view()["last"]["rulebook"] == WPA_EDITION
 
 
-def test_wpa_open_table_exception_and_legal_dry_break(table, wpa):
+@pytest.mark.parametrize("call", [1, 8])
+def test_wpa_open_table_exception_and_legal_dry_break(table, wpa, call):
     ana, bor = wpa
     assert not rack_action(table)["ok"]
     ok(rack_action(table, short_break=False))
@@ -282,8 +304,12 @@ def test_wpa_open_table_exception_and_legal_dry_break(table, wpa):
     ok(rack_action(table, mode="safety", potted=list(range(9, 16))))
     assert rack_score(table)["turn"] == ana
     assert 8 in rack_score(table)["rack"]["targets"]
-    ok(rack_action(table, mode="called", ball=8, pocket="foot-right", made_pocket="foot-right", potted=[8]))
-    assert rack_score(table)["rack"]["winner"] == ana
+    ok(
+        rack_action(
+            table, mode="called", ball=call, pocket="foot-right", made_pocket="foot-right", potted=[1, 8]
+        )
+    )
+    assert rack_score(table)["rack"]["winner"] == (ana if call == 8 else bor)
     assert not rack_score(table)["rack"]["groups"]
 
 
@@ -323,10 +349,29 @@ def test_wpa_tournament_advances_using_the_rack_winner(table):
     assert not send(table, "end", winner=first)["ok"]
     ok(send(table, "end", winner=second))
     assert table.view()["tournament"]["winner"] == second
-    ok(send(table, "draw_tournament", kind="8-ball", players=[first, second]))
-    assert not send(table, "draw_tournament", kind="8-ball", players=[first, second])["ok"]
-    ok(send(table, "clear_tournament"))
-    assert table.view()["tournament"] is None
+
+
+def test_wpa_today_tally_and_new_games_use_the_current_edition(table, store, clock, monkeypatch, wpa):
+    ana, bor = wpa
+    casual = store.start_game("8-ball", ana, bor, ana, clock())
+    store.end_game(casual.id, bor, clock())
+    clock.now += 1
+    assert table.view()["game"]["today"] == [0, 0]
+    ok(rack_action(table, potted=list(range(9, 16))))
+    ok(rack_action(table, potted=[8], mode="obvious", ball=8))
+    ok(send(table, "end", winner=ana))
+    assert table.view()["last"]["today"] == [1, 0]
+    monkeypatch.setitem(GAME_KINDS, "8-ball", replace(GAME_KINDS["8-ball"], rules_edition="2027-01-01"))
+    ok(send(table, "rematch", breaker=bor))
+    assert table.view()["game"]["rulebook"] == "2027-01-01"
+    ok(send(table, "end", winner=None))
+    ok(send(table, "new_game"))
+    assert table.view()["setup"]["rulebook"] == "2027-01-01"
+    ok(send(table, "kind", kind="8-ball"))
+    for player in wpa:
+        ok(send(table, "pick", player=player))
+    ok(send(table, "start"))
+    assert table.view()["game"]["today"] == [0, 1]
 
 
 def ruling(table, action, **args):

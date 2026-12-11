@@ -39,6 +39,7 @@ class Rack:
         return targets
 
     def view(self) -> dict:
+        last = self.last
         return {
             "breaking": self.breaking,
             "placement": self.placement,
@@ -53,8 +54,22 @@ class Rack:
             ],
             "pockets": POCKETS,
             "revision": self.revision,
-            "can_undo": self.last is not None,
+            "can_undo": last is not None,
+            "last_event": None
+            if last is None
+            else {
+                "id": last.id,
+                "player": last.player,
+                "action": last.action,
+                "potted": last.detail.get("potted", []),
+                "foul": last.detail.get("foul"),
+            },
         }
+
+    def group_score(self, player: int) -> int | None:
+        if not self.groups:
+            return None
+        return len(GROUPS[self.groups[player]] & self.down)
 
     def shot(self, data: dict) -> dict:
         """Validate one phone submission and normalize its fields for storage."""
@@ -127,8 +142,11 @@ def play(game: Game, events: list[RackEvent]) -> Rack:
                 rack = new_rack(game, breaker)
             else:
                 rack.choices = ()
+                scratched = rack.last is not None and rack.last.detail.get("foul") == "cue_ball"
                 rack.placement = (
-                    "head_string" if choice in ("head_string", "spot_head_string") else "position"
+                    "head_string"
+                    if scratched or choice in ("head_string", "spot_head_string")
+                    else "position"
                 )
                 rack.notice = "Spot the 8-ball before shooting." if choice.startswith("spot") else ""
         rack.last = event
@@ -164,7 +182,7 @@ def _play_shot(game: Game, rack: Rack, shot: dict) -> None:
             and (mode == "obvious" or (mode == "called" and shot["pocket"] == shot["made_pocket"]))
         )
         if 8 in off or 8 in potted:
-            _eight_result(rack, shooter, opponent, potted, foul, 8 in targets, made_call)
+            _eight_result(rack, shooter, opponent, potted, foul, 8 in targets, ball == 8 and made_call)
         elif foul:
             rack.turn = opponent
             rack.placement = "anywhere"
@@ -200,7 +218,8 @@ def _break_result(rack: Rack, opponent: int, shot: dict) -> None:
         rack.notice = "Foul on the break."
         if 8 in off:
             rack.notice = "8-ball driven off the table. Spot it before shooting."
-        rack.choices = ("spot_accept", "spot_head_string") if 8 in off else ("accept", "head_string")
+        accept, in_hand = ("spot_accept", "spot_head_string") if 8 in off else ("accept", "head_string")
+        rack.choices = (in_hand,) if foul == "cue_ball" else (accept, in_hand)
     elif shot["short_break"]:
         rack.turn = opponent
         rack.notice = "Illegal break. Fewer than four object balls reached a rail."

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from game_kinds import game_kind
 from store import Game, Tap
 
-FOUL_KINDS = ("cue_ball", "no_rail", "wrong_ball", "double_hit", "other")
+FOUL_KINDS = ("cue_ball", "no_rail", "wrong_ball", "double_hit", "off_table", "other")
 
 
 @dataclass

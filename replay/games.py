@@ -31,9 +31,9 @@ twice does nothing the second time; they are not checked against the version eit
 shot moves the version on. *Swap turn* is checked against it: it acts on whose turn the phone showed.
 *Replay last shot* and *Skip* work in every state and are not checked against the version.
 
-WPA 8-ball replays confirmed rack events in `eight_ball.py`. Confirmations and corrections carry the
-game ID and rack revision, so camera replays can arrive independently and a stale phone cannot score
-the next shot. The rack result can be corrected until the scorekeeper saves it.
+WPA pool scores use confirmed rack events in `eight_ball.py` and `nine_ball.py`. Confirmations and
+corrections carry the game ID and rack revision. Camera replays can arrive independently, and a stale
+phone cannot score the next shot. The rack result can be corrected until the scorekeeper saves it.
 
 *Sound* (`{"on": true}` or `false`) also works in every state: it switches the table screen's sound effects
 on or off for every screen (0003 point 8). It is off until someone turns it on, and is saved, so it stays
@@ -241,7 +241,11 @@ class Table:
                 last = self._store.last_game()
                 known = last is not None and last.kind in GAME_KINDS  # not one renamed or removed since
                 setup = (
-                    Setup(kind=last.kind, rulebook=last.rulebook) if known else Setup(kind=self._default_kind)
+                    Setup(
+                        kind=last.kind, rulebook=game_kind(last.kind).rules_edition if last.rulebook else None
+                    )
+                    if known
+                    else Setup(kind=self._default_kind)
                 )
                 self._state = _State("setup", setup=setup)
                 return True
@@ -253,9 +257,10 @@ class Table:
             if last.kind not in GAME_KINDS:
                 raise Refused(f"{last.kind} isn't played here any more. Start a new game.")
             breaker = self._player_in(c.get("breaker"), last.players)
+            rulebook = game_kind(last.kind).rules_edition if last.rulebook else None
             self._state = _State(
                 "playing",
-                game=self._store.start_game(last.kind, *last.players, breaker, now, rulebook=last.rulebook),
+                game=self._store.start_game(last.kind, *last.players, breaker, now, rulebook=rulebook),
             )
             log.info("game %d: rematch", self._state.game.id)
             return True
@@ -313,9 +318,8 @@ class Table:
         elif action == "start":
             if len(setup.picked) != 2 or setup.breaker is None:
                 raise Refused("Pick two players first.")
-            game = self._store.start_game(
-                setup.kind, *setup.picked, setup.breaker, now, rulebook=setup.rulebook
-            )
+            rulebook = self._rulebook(setup.kind, setup.rulebook)
+            game = self._store.start_game(setup.kind, *setup.picked, setup.breaker, now, rulebook=rulebook)
             self._state = _State("playing", game=game)
             log.info("game %d started: %s", game.id, setup.kind)
         return True
@@ -414,9 +418,9 @@ class Table:
                 raise Refused("This match is already decided or in progress.")
             first, second = match["players"]
             breaker = self._player_in(command.get("breaker"), (first, second))
-            game = self._store.start_game(
-                tournament["kind"], first, second, breaker, now, rulebook=tournament.get("rulebook")
-            )
+            kind = tournament["kind"]
+            rulebook = self._rulebook(kind, tournament.get("rulebook"))
+            game = self._store.start_game(kind, first, second, breaker, now, rulebook=rulebook)
             match["game"] = game.id
             self._save_tournament(tournament)
             self._state = _State("playing", game=game)
@@ -645,7 +649,14 @@ class Table:
                     "tournament_match": self._was_tournament_game(last),
                     "duration": round(last.ended_at - last.started_at),
                     "ago": round(max(0.0, now - last.ended_at)),
-                    "all_time": list(self._store.wins(last.player1, last.player2, last.kind)),
+                    "all_time": list(
+                        self._store.wins(
+                            last.player1,
+                            last.player2,
+                            last.kind,
+                            confirmed=bool(last.rulebook) if game_kind(last.kind).rules_edition else None,
+                        )
+                    ),
                     "score": self._score_view(last, names),
                 }
                 view["game_over"] = s.name == "idle" and now - last.ended_at < GAME_OVER_SECONDS
@@ -658,7 +669,15 @@ class Table:
             **({"rulebook": g.rulebook} if g.rulebook else {}),
             "players": [{"id": p, "name": names.get(p, "?")} for p in g.players],
             # Today's tally between the two, in the order of `players` (0003 point 5).
-            "today": list(self._store.wins(g.player1, g.player2, g.kind, since=start_of_day(now))),
+            "today": list(
+                self._store.wins(
+                    g.player1,
+                    g.player2,
+                    g.kind,
+                    since=start_of_day(now),
+                    confirmed=bool(g.rulebook) if game_kind(g.kind).rules_edition else None,
+                )
+            ),
         }
 
     def _score_view(self, g: Game, names: dict[int, str]) -> dict:
@@ -673,23 +692,31 @@ class Table:
             s = Score((rack.sides[g.player1], rack.sides[g.player2]), rack.turn, rack.run, rack.shots, None)
         rules = game_kind(g.kind)
         tap = s.last_tap
+        scores = [
+            rack.group_score(side.player) if rack else (side.points if rules.points else side.balls)
+            for side in s.sides
+        ]
+        first, second = scores
+        leader = None
+        if first is not None and second is not None and first != second:
+            leader = g.player1 if first > second else g.player2
         return {
             **({"rack": rack.view()} if rack is not None else {}),
             "players": [
                 {
                     "id": side.player,
-                    "score": side.points if rules.points else side.balls,
+                    "score": score,
                     "balls": side.balls,
                     "fouls": side.fouls,
                     "foul_kinds": side.foul_kinds,
                     "best_run": side.best_run,
                 }
-                for side in s.sides
+                for side, score in zip(s.sides, scores, strict=True)
             ],
             "turn": s.turn,
             "run": s.run,
             "shots": s.shots,
-            "leader": s.leader(rules.points),
+            "leader": leader,
             "last_tap": None
             if tap is None
             else {

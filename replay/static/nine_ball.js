@@ -1,5 +1,5 @@
 // Phone scorecard for one WPA 9-ball rack. The server adjudicates confirmed inputs.
-const nineBall = (() => {
+const NineBallRemote = (() => {
   "use strict";
 
   let rackDraft;

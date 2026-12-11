@@ -449,6 +449,7 @@ const FOUL_KINDS = [
   ["no_rail", "No rail"],
   ["wrong_ball", "Wrong ball first"],
   ["double_hit", "Double hit"],
+  ["off_table", "Object ball driven off the table"],
   ["other", "Other"],
 ];
 
@@ -547,9 +548,9 @@ function renderPlaying(box, actions) {
   if (score.rack) {
     if (game.kind === "9-ball") {
       header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End rack" : gameLabel(game));
-      nineBall.render(box, actions, game);
+      NineBallRemote.render(box, actions, game);
     } else {
-      renderEightBall(box, actions, game);
+      EightBallRemote.render(box, actions, game);
     }
     return;
   }

@@ -84,3 +84,40 @@ function load(file, document, globals = {}) {
   run('show({ ...bracket, version: 8, settings: 3, tournament: { kind: "9-ball" } })');
   assert.equal(run('local'), null);
 }
+
+{
+  // Both rack scorecards load as classic scripts on the same phone remote.
+  const element = () => ({
+    children: [],
+    addEventListener() {},
+    setAttribute() {},
+    append(child) { this.children.push(child); },
+  });
+  const context = vm.createContext({
+    document: {
+      querySelector: element,
+      createElement: element,
+      addEventListener() {},
+    },
+    window: { addEventListener() {} },
+    ResizeObserver: class { observe() {} },
+  });
+  const staticFile = (name) => fs.readFileSync(path.join(__dirname, '../../replay/static', name), 'utf8');
+  for (const [, file] of staticFile('remote.html').matchAll(/<script src="\/static\/([^"]+)"><\/script>/g)) {
+    vm.runInContext(staticFile(file).replace(/follow\(\);\s*$/, ''), context);
+  }
+  const run = (source) => vm.runInContext(source, context);
+  run(`
+    view = { kinds: ["8-ball", "9-ball"], rulebooks: { "8-ball": "2026-10-21", "9-ball": "2026-10-21" } };
+    const seen = [];
+    EightBallRemote.render = () => seen.push("8-ball");
+    NineBallRemote.render = () => seen.push("9-ball");
+    for (const kind of view.kinds) {
+      view.game = { kind, rulebook: view.rulebooks[kind], today: [0, 0], score: { rack: {} } };
+      renderPlaying(null, null);
+    }
+  `);
+  assert.equal(run('seen.join(",")'), '8-ball,9-ball');
+  assert.equal(run('gameOptions().map((option) => option.label).join(",")'),
+    'WPA 8-ball,Casual 8-ball,WPA 9-ball,Casual 9-ball');
+}

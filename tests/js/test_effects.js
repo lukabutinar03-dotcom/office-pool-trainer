@@ -80,6 +80,23 @@ check(
 );
 check("nothing when nothing changed", effects.changes(status({ playing: game() }), status({ playing: game() })), []);
 
+function rackStatus(lastEvent) {
+  const playing = game();
+  playing.score.rack = { last_event: lastEvent };
+  return status({ playing });
+}
+
+const rackShot = { id: 1, action: "shot", player: BOR, potted: [8], foul: "cue_ball" };
+const rackChoice = { id: 2, action: "choice", player: ANA, potted: [], foul: null };
+check("rack pots and fouls use the recorded shooter", effects.changes(rackStatus(null), rackStatus(rackShot)), [
+  { type: "pot", side: 1 },
+  { type: "foul", side: 1 },
+]);
+check("an unchanged rack shot stays quiet", effects.changes(rackStatus(rackShot), rackStatus(rackShot)), []);
+check("a break choice stays quiet", effects.changes(rackStatus(rackShot), rackStatus(rackChoice)), []);
+check("undo a break choice without replaying the shot effects",
+  effects.changes(rackStatus(rackChoice), rackStatus(rackShot)), []);
+
 check(
   "a pot: the tap, and the score going up",
   effects.changes(

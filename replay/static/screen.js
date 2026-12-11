@@ -352,6 +352,7 @@ const FOUL_KINDS = {
   no_rail: "no rail",
   wrong_ball: "wrong ball first",
   double_hit: "double hit",
+  off_table: "object ball driven off the table",
   other: "other",
 };
 
@@ -483,7 +484,7 @@ function overStrip(t) {
       winner ? "beat " : `${a.name} vs ${b.name} · `,
       winner ? el("b", { textContent: loser.name }) : null,
       ` in ${minutes(last.duration)} · score `,
-      el("b", { textContent: tally(last.score.players.map((p) => p.score)) }),
+      el("b", { textContent: tally(last.score.players.map((p) => p.score ?? "–")) }),
       " · fouls ",
       el("b", { textContent: tally(last.score.players.map((p) => p.fouls)) }),
       " · today ",
