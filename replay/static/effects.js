@@ -41,9 +41,16 @@ const Effects = (() => {
         if (ball) Object.assign(event, { points: ball.points, colour: ball.colour });
         out.push(event);
       }
+      const oldEvent = pg.score.rack?.last_event;
+      const event = ng.score.rack?.last_event;
+      if (event?.action === "shot" && (!oldEvent || event.id > oldEvent.id)) {
+        const shooter = side(event.player);
+        if (event.potted.length) out.push({ type: "pot", side: shooter });
+        if (event.foul) out.push({ type: "foul", side: shooter });
+      }
       ng.score.players.forEach((p, i) => {
         const from = pg.score.players[i].score;
-        if (p.score > from) out.push({ type: "score", side: i, from, to: p.score });
+        if (from !== null && p.score > from) out.push({ type: "score", side: i, from, to: p.score });
       });
       if (ng.score.turn !== pg.score.turn && ng.score.turn !== null) out.push({ type: "turn", side: side(ng.score.turn) });
     }
