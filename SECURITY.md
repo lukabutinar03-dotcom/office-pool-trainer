@@ -18,7 +18,7 @@ For example:
 Bugs in how the app plays back or scores shots are not security issues. Open a normal issue for those.
 
 ## How to report
-1. Open the [Security tab](../../security) of this repository and choose **Report a vulnerability**. Only
+1. Open the [Security Advisories page](../../security/advisories) and choose **Report a vulnerability**. Only
    the maintainers can see the report.
 2. If you're a colleague, you can also tell [lbutinar](https://github.com/lbutinar) or
    [matejjaksa](https://github.com/matejjaksa) directly.
