@@ -16,6 +16,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Slow-motion playback at 0.75×, 0.5×, and 0.25× in the saved replay player (#114).
 - Score hand-marked clips for missed shots, splits, false replays, and merges with `find_shots.py` (#52).
 - Download any saved replay as an MP4 from the table screen, including both recorded camera views.
 - **Saved replays** on the table screen (#74). Every detected shot is saved automatically under `--data`.

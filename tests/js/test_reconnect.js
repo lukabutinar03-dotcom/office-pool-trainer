@@ -20,6 +20,7 @@ function load(file, document, globals = {}) {
     addEventListener() {},
     setAttribute() {},
     querySelector() { return element(); },
+    querySelectorAll() { return []; },
   });
   const image = (src) => ({
     src,

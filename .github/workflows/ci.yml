@@ -43,6 +43,7 @@ jobs:
           node tests/js/test_effects.js
           node tests/js/test_kiosk_start.js
           node tests/js/test_reconnect.js
+          node tests/js/test_saved_replay.js
 
   sensitive-data:
     runs-on: ubuntu-latest

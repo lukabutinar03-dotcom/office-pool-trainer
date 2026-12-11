@@ -45,6 +45,13 @@
       <button type="submit" autofocus>Back to replays</button>
     </form>
     <p role="status"></p>
+    <div class="replay-speed" role="group" aria-labelledby="replay-speed-label" hidden>
+      <span id="replay-speed-label">Playback speed</span>
+      <button type="button" data-speed="0.25" aria-pressed="false">0.25×</button>
+      <button type="button" data-speed="0.5" aria-pressed="false">0.5×</button>
+      <button type="button" data-speed="0.75" aria-pressed="false">0.75×</button>
+      <button type="button" data-speed="1" aria-pressed="true">1×</button>
+    </div>
     <video controls autoplay muted playsinline aria-label="Saved shot replay" hidden></video>
   </dialog>
   <main id="screen">

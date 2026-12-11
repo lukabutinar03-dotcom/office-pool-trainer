@@ -579,6 +579,8 @@ async function shotCommand(action) {
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const savedPlayer = $("#saved-player");
 const savedVideo = savedPlayer.querySelector("video");
+const replaySpeed = savedPlayer.querySelector(".replay-speed");
+const speedButtons = replaySpeed.querySelectorAll("button[data-speed]");
 const playerStatus = savedPlayer.querySelector("[role=status]");
 const replayCodec = 'video/mp4; codecs="avc1.42C02A"';
 let replayRequest;
@@ -590,6 +592,7 @@ function clearSavedVideo() {
   savedVideo.removeAttribute("src");
   savedVideo.load();
   savedVideo.hidden = true;
+  replaySpeed.hidden = true;
   if (replayVideoUrl) URL.revokeObjectURL(replayVideoUrl);
   replayVideoUrl = undefined;
 }
@@ -607,7 +610,20 @@ savedVideo.addEventListener("error", () => {
 savedVideo.addEventListener("loadeddata", () => {
   if (!savedPlayer.open) return;
   savedVideo.hidden = false;
+  replaySpeed.hidden = false;
   playerStatus.textContent = "";
+});
+
+for (const button of speedButtons) {
+  button.addEventListener("click", () => {
+    savedVideo.playbackRate = Number(button.dataset.speed);
+  });
+}
+
+savedVideo.addEventListener("ratechange", () => {
+  for (const button of speedButtons) {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === savedVideo.playbackRate));
+  }
 });
 
 function showSavedVideo(source) {

@@ -177,11 +177,12 @@ live with shot replays (the default), `d` fixed delay, `l` live only, `v` virtua
 shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
 
 Open **Saved replays** on the table screen to watch an earlier shot. The player streams the video so
-you can start watching while the rest loads. Choose **Export MP4** beside a shot to download it at full
-resolution. Both videos show the recorded ball trails and the stroke camera view when available. Every
-detected shot is saved automatically. The list shows the newest shots first and survives restarts.
-When a new replay is saved beyond the 100-replay limit, the oldest one is deleted. **Replay last
-shot** can use the saved copy after the live buffer expires or the app restarts.
+you can start watching while the rest loads. Use **Playback speed** in the player to slow the clip down
+to 0.75×, 0.5×, or 0.25×, or return to normal speed with 1×. Choose **Export MP4** beside a shot to
+download it at full resolution. Both videos show the recorded ball trails and the stroke camera view
+when available. Every detected shot is saved automatically. The list shows the newest shots first and
+survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
+**Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
 The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
 takes it for: big enough to read, with the pool balls' numbers and stripes. The balls of the set it did not
