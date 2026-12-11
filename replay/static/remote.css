@@ -241,3 +241,30 @@ button.foul { border-color: var(--line); background: var(--panel); color: var(--
 .tournament-picks label { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
 .tournament-picks input { width: 1.2rem; height: 1.2rem; }
 .tournament h2, .tournament h3, .tournament ul { margin-block: 0.25rem; }
+
+.rack-status, .shot-form, .rack-history {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.rack-status p, .rack-history p { margin: 0; }
+.rack-status .rulebook { color: var(--muted); font-size: 13px; }
+.shot-form h2 { margin: 0; }
+.shot-field { display: grid; gap: 4px; }
+.shot-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.shot-form legend { margin-bottom: 4px; }
+.shot-form select {
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raise);
+  color: var(--text-strong);
+  font: inherit;
+}
+.shot-form details fieldset { margin-top: 8px; }
+.rack-history li + li { margin-top: 10px; }

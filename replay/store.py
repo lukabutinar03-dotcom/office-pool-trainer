@@ -66,6 +66,14 @@ class Tap:
     undone_at: float | None = None
 
 
+@dataclass(frozen=True)
+class RackEvent:
+    id: int
+    made_at: float
+    action: str
+    detail: dict
+
+
 def clean_name(name: str) -> str:
     """A player's name as it is saved: inner runs of spaces made single, trimmed. Raises ValueError if empty
     or too long."""
@@ -222,10 +230,17 @@ class Store:
     def start_game(self, kind: str, player1: int, player2: int, breaker: int, now: float) -> Game:
         if kind not in GAME_KINDS:  # the database keeps any kind (0004); the kinds are in game_kinds.py
             raise ValueError(f"Unknown kind of game: {kind}")
-        cursor = self._run(
-            "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at) VALUES (?, ?, ?, ?, ?)",
-            (kind, player1, player2, breaker, now),
-        )
+        with self.transaction():
+            cursor = self._run(
+                "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (kind, player1, player2, breaker, now),
+            )
+            if edition := GAME_KINDS[kind].rules_edition:
+                self._run(
+                    "INSERT INTO nine_ball_racks (game_id, edition) VALUES (?, ?)",
+                    (cursor.lastrowid, edition),
+                )
         return Game(cursor.lastrowid, kind, player1, player2, breaker, now)
 
     def end_game(self, game_id: int, winner: int | None, now: float) -> Game:
@@ -294,11 +309,43 @@ class Store:
     def undo_tap(self, tap_id: int, now: float) -> None:
         self._run("UPDATE taps SET undone_at = ? WHERE id = ? AND undone_at IS NULL", (now, tap_id))
 
-    def add_shot(self, game_id: int, started_at: float, ended_at: float) -> None:
+    def add_shot(
+        self, game_id: int, started_at: float, ended_at: float, replay_key: str | None = None
+    ) -> None:
+        if replay_key is None:  # also used by migration tests creating pre-rules data
+            self._run(
+                "INSERT INTO shots (game_id, started_at, ended_at) VALUES (?, ?, ?)",
+                (game_id, started_at, ended_at),
+            )
+        else:
+            self._run(
+                "INSERT INTO shots (game_id, started_at, ended_at, replay_key) VALUES (?, ?, ?, ?)",
+                (game_id, started_at, ended_at, replay_key),
+            )
+
+    def shot_replays(self, game_id: int) -> dict[str, float]:
+        """The game's detections with their replay keys and shot start times, oldest first."""
+        return {
+            row["replay_key"]: row["started_at"]
+            for row in self._all(
+                "SELECT replay_key, started_at FROM shots WHERE game_id = ? AND replay_key IS NOT NULL"
+                " ORDER BY started_at, id",
+                (game_id,),
+            )
+        }
+
+    def rack_edition(self, game_id: int) -> str:
+        return self._one("SELECT edition FROM nine_ball_racks WHERE game_id = ?", (game_id,))["edition"]
+
+    def add_rack_event(self, game_id: int, action: str, now: float, detail: dict) -> None:
         self._run(
-            "INSERT INTO shots (game_id, started_at, ended_at) VALUES (?, ?, ?)",
-            (game_id, started_at, ended_at),
+            "INSERT INTO nine_ball_events (game_id, made_at, action, detail) VALUES (?, ?, ?, ?)",
+            (game_id, now, action, json.dumps(detail)),
         )
+
+    def rack_events(self, game_id: int) -> list[RackEvent]:
+        rows = self._all("SELECT * FROM nine_ball_events WHERE game_id = ? ORDER BY id", (game_id,))
+        return [RackEvent(r["id"], r["made_at"], r["action"], json.loads(r["detail"])) for r in rows]
 
     def shot_starts(self, game_id: int) -> list[float]:
         """When each of the game's shots started, in order."""

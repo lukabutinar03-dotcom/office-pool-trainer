@@ -68,7 +68,7 @@ async function send(action, args = {}, keep = false) {
         else if (answer.ok) note(CONFIRMATIONS[action] || "", "success");
         if ((answer.ok || answer.conflict) && !keep) local = null;
         show(answer.view);
-        return;
+        return answer;
       } catch {
         if (attempt >= RETRIES.length) {
           note("No answer from the table PC. Tap again.");
@@ -457,6 +457,7 @@ function scoreBoard(game) {
     const run = `${rules(game).run} ${score.run}`;
     const meta = [atTable && score.run ? run : null];
     if (s.fouls) meta.push(`${s.fouls} foul${s.fouls === 1 ? "" : "s"}`);
+    if (s.consecutive) meta.push(`${s.consecutive} consecutive`);
     return el(
       "div",
       { className: `side${atTable ? " turn" : ""}` },
@@ -526,6 +527,11 @@ function renderPlaying(box, actions) {
   const game = view.game;
   const score = game.score;
   header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End game" : game.kind);
+
+  if (score.rack) {
+    renderNineBall(box, actions, game);
+    return;
+  }
 
   if (local === "end") {
     // The player ahead is already selected (0002 point 5).

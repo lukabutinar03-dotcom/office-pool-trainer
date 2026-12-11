@@ -114,6 +114,7 @@ class Shot:
 
     start: float
     end: float
+    replay_key: str | None = field(default=None, compare=False)
 
     @property
     def duration(self) -> float:

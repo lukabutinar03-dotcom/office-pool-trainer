@@ -211,7 +211,11 @@ def create_app(
     the folder of sound files of your own; without it, the screen only has its own sounds.
     """
     shots = shots or ShotReplay(clock=clock)
-    shots.replay_sources(lambda t: table.item_at(t) is not None, archive.load_last if archive else None)
+    shots.replay_sources(
+        lambda t: table.item_at(t) is not None,
+        archive.load_last if archive else None,
+        archive.load_key if archive else None,
+    )
     if archive is not None:
         shots.add_clip_listener(archive.record)
     window = window if window is not None else ScreenWindow()

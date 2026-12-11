@@ -371,6 +371,20 @@ function scoreMeta(g, i, rules) {
   const parts = [];
   if (s.turn === p.id && s.run) parts.push(`${rules?.run || "run"} ${s.run}`);
   if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
+  if (p.consecutive === 2) parts.push("on two fouls");
+  return parts.join(" · ");
+}
+
+function rackStatus(g) {
+  const rack = g.score.rack;
+  const last = rack.history.at(-1);
+  if (rack.winner) return `${g.players.find((p) => p.id === rack.winner).name} wins the rack · ${last.text}`;
+  const parts = [];
+  if (last?.spot_nine) parts.push("Spot the 9-ball");
+  if (rack.push_choice) parts.push("Choose who shoots after the push-out");
+  else if (rack.push_declared) parts.push("Push-out declared");
+  else parts.push(`First contact · ${rack.target}-ball`);
+  if (rack.ball_in_hand) parts.push(rack.ball_in_hand === "head_string" ? "Ball in hand above head string" : "Ball in hand");
   return parts.join(" · ");
 }
 
@@ -420,7 +434,8 @@ function playingStrip(t) {
   const box = (p, i) =>
     playerBox(p.name, scoreMeta(g, i, t.rules?.[g.kind]), { right: i === 1, score: s.players[i].score, turn: s.turn === p.id });
   // With the scores either side, today's tally is smaller so it doesn't read as a third score.
-  const clock = middle(g.kind, `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed), tapText(s.last_tap));
+  const clock = middle(g.kind, `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed),
+    s.rack ? rackStatus(g) : tapText(s.last_tap));
   clock.querySelector(".tally").classList.add("small");
   clock.querySelector(".clock").dataset.clock = "game";
   return el("div", { className: "game" }, box(a, 0), clock, box(b, 1), remoteBox());
