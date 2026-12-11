@@ -1,4 +1,5 @@
 import json
+import os
 
 import cv2
 import pytest
@@ -70,6 +71,47 @@ def test_args():
     assert (args.clip, args.crop, args.shot_still) == ("clip.mp4", (1, 2, 3, 4), 2.0)
     with pytest.raises(SystemExit):
         parse_args(["clip.mp4", "--json", "result.json"])
+
+
+@pytest.mark.parametrize("input_name", ["annotations", "clip", "empty", "table", "table_image"])
+def test_benchmark_output_cannot_overwrite_an_input(tmp_path, input_name, capsys):
+    inputs = {
+        "annotations": tmp_path / "marks.json",
+        "clip": tmp_path / "clip.avi",
+        "empty": tmp_path / "empty.avi",
+        "table": tmp_path / "table.json",
+        "table_image": tmp_path / "reference.png",
+    }
+    inputs["annotations"].write_text("[]", encoding="utf-8")
+    inputs["table"].write_text('{"empty": "reference.png"}', encoding="utf-8")
+    for name in ("clip", "empty", "table_image"):
+        inputs[name].write_bytes(b"input to preserve")
+    original = inputs[input_name].read_bytes()
+    reference = (
+        ["--empty", str(inputs["empty"])] if input_name == "empty" else ["--table", str(inputs["table"])]
+    )
+    with pytest.raises(SystemExit):
+        parse_args(
+            [
+                str(inputs["clip"]),
+                "--annotations",
+                str(inputs["annotations"]),
+                "--json",
+                str(inputs[input_name]),
+                *reference,
+            ]
+        )
+    assert "--json must differ from the benchmark inputs" in capsys.readouterr().err
+    assert inputs[input_name].read_bytes() == original
+
+
+def test_benchmark_output_cannot_be_a_hard_link_to_annotations(tmp_path, capsys):
+    marks, report_path = tmp_path / "marks.json", tmp_path / "report.json"
+    marks.write_text("[]", encoding="utf-8")
+    os.link(marks, report_path)
+    with pytest.raises(SystemExit):
+        parse_args(["clip.avi", "--annotations", str(marks), "--json", str(report_path)])
+    assert "--json must differ from the benchmark inputs" in capsys.readouterr().err
 
 
 def test_the_table_is_learnt_from_a_clip_of_the_empty_table():

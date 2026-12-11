@@ -33,6 +33,34 @@ from shots import Shot, ShotDetector, ShotSettings, shrink
 from table_area import TableLock
 
 
+def benchmark_inputs(args: argparse.Namespace) -> list[Path]:
+    """Include the empty-table image named by the saved calibration."""
+    inputs = [Path(path) for path in (args.clip, args.annotations, args.empty, args.table) if path]
+    if args.table:
+        table = Path(args.table)
+        try:
+            data = json.loads(table.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("empty"), str):
+                inputs.append(table.with_name(data["empty"]))
+        except (OSError, ValueError):
+            pass  # The calibration loader reports malformed or unreadable inputs.
+    return inputs
+
+
+def report_overwrites_input(output: Path, inputs: list[Path]) -> bool:
+    """Check both path aliases and hard links to the same file."""
+    output = output.resolve()
+    for source in inputs:
+        if source.resolve() == output:
+            return True
+        try:
+            if source.samefile(output):
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("clip", help="video file filmed by the table camera")
@@ -49,8 +77,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     add_shot_options(p)
     args = p.parse_args(argv)
     check_shot_options(p, args)
-    if args.json and not args.annotations:
-        p.error("--json requires --annotations")
+    if args.json:
+        if not args.annotations:
+            p.error("--json requires --annotations")
+        try:
+            if report_overwrites_input(args.json, benchmark_inputs(args)):
+                p.error("--json must differ from the benchmark inputs")
+        except (OSError, RuntimeError) as e:
+            p.error(f"cannot check benchmark output path: {e}")
     return args
 
 

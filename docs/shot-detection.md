@@ -269,3 +269,4 @@ and detector settings so the same footage and marks can be used to compare chang
 This scores the detector events that can trigger replays. The screen may already be playing another
 shot when an event arrives. Video timestamps are treated as evenly spaced at the file's frame rate,
 so use a constant-frame-rate recording. Keep office footage on the table PC or share it privately.
+Choose a separate output file for the JSON report to preserve the clip, annotations, and calibration.

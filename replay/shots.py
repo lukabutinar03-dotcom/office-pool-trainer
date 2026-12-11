@@ -31,6 +31,7 @@ and costs a few milliseconds per frame.
 from __future__ import annotations
 
 import collections
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
 import cv2
@@ -332,7 +333,15 @@ def reaching_arms(foreground: np.ndarray, table: TableArea, smallest: float) -> 
     """Find foreground shapes with substantial areas over the cloth and beyond a cushion."""
     mask = cv2.bitwise_and(foreground, table.hand_search)
     closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(closed)
+    # A thin cue can meet the area checks along its length. Find the broad parts first,
+    # then recover nearby fingers without extending the outline along an entire shaft.
+    breadth = 2 * max(1, round(smallest / 2)) + 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (breadth, breadth))
+    broad = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel)
+    reach = 2 * breadth - 1
+    finger_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))
+    hand_mask = cv2.bitwise_and(closed, cv2.dilate(broad, finger_kernel))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(hand_mask)
     scale = smallest**2
     arms = []
     for i in range(1, count):
@@ -341,9 +350,10 @@ def reaching_arms(foreground: np.ndarray, table: TableArea, smallest: float) -> 
             continue
         region = np.s_[y : y + h, x : x + w]
         component = labels[region] == i
+        inside = table.from_edge[region] >= 0.8 * smallest
         if (
             np.count_nonzero(component & (table.mask[region] > 0)) >= 1.5 * scale
-            and np.count_nonzero(component & (table.from_edge[region] >= 0.8 * smallest)) >= 0.5 * scale
+            and np.count_nonzero(component & inside & (broad[region] > 0)) >= 0.5 * scale
             and np.count_nonzero(component & table.hand_outside[region]) >= 0.8 * scale
         ):
             outline = cv2.findContours(
@@ -545,28 +555,30 @@ def find_balls(
     )
 
 
+def mutual_ball_matches(now: Balls, before: Balls) -> Iterator[tuple[int, int, float]]:
+    """Yield each pair of mutual nearest neighbours and their separation in pixels."""
+    if not len(now) or not len(before):
+        return
+    dist = np.linalg.norm(now.centres[:, None, :] - before.centres[None, :, :], axis=2)
+    nearest_now = dist.argmin(axis=0)
+    for i, j in enumerate(dist.argmin(axis=1)):
+        if nearest_now[j] == i:
+            yield i, int(j), float(dist[i, j])
+
+
 def moved_balls(now: Balls, before: Balls, move: float, *, include_handling: bool = False) -> set[int]:
     """Indexes of the balls in `now` that moved since `before`: matched with their nearest ball (each the
     other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it.
     Either sighting next to a reaching hand could be part of a placement. Movement confined to a pocket
     zone is ignored because glare can shift a detection there."""
-    if not len(now) or not len(before):
-        return set()
     width = now.width
-    dist = np.linalg.norm(now.centres[:, None, :] - before.centres[None, :, :], axis=2)
-    nearest_before = dist.argmin(axis=1)
-    nearest_now = dist.argmin(axis=0)
-    moved = set()
-    for i, j in enumerate(nearest_before):
-        d = dist[i, j]
-        if (
-            nearest_now[j] == i
-            and move * width <= d <= MAX_JUMP * width
-            and (include_handling or (i not in now.near_occlusion and j not in before.near_occlusion))
-            and (i not in now.in_pocket_zone or j not in before.in_pocket_zone)
-        ):
-            moved.add(i)
-    return moved
+    return {
+        i
+        for i, j, distance in mutual_ball_matches(now, before)
+        if move * width <= distance <= MAX_JUMP * width
+        and (include_handling or (i not in now.near_occlusion and j not in before.near_occlusion))
+        and (i not in now.in_pocket_zone or j not in before.in_pocket_zone)
+    }
 
 
 def distance_from_spots(now: Balls, spots: list[np.ndarray]) -> np.ndarray:
@@ -599,8 +611,14 @@ class BallTracker:
         handled = self._handled
         while handled and t - handled[0][0] > HAND_MEMORY:
             handled.popleft()
-        previous_distance = distance_from_spots(balls, [previous.centres])
-        released = {i for i in balls.near_occlusion if previous_distance[i] >= HAND_EXISTING_BALL}
+        released = set(balls.near_occlusion)
+        if released:
+            # One earlier ball can explain only one current ball, even in a tight cluster.
+            released.difference_update(
+                i
+                for i, _, distance in mutual_ball_matches(balls, previous)
+                if distance < HAND_EXISTING_BALL * balls.width
+            )
         distances = distance_from_spots(balls, [positions for _, positions in handled])
         continued = set(np.flatnonzero(distances < HAND_CONTACT).tolist())
         if continued:
