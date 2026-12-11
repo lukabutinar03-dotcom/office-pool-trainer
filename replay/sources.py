@@ -12,6 +12,7 @@ import math
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Protocol
@@ -25,6 +26,55 @@ Sleep = Callable[[float], None]
 
 TEST_PATTERN = "test"
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CameraControls:
+    """Fixed picture settings for a USB camera. None leaves that setting on the camera's automatic.
+
+    `exposure` is in the backend's own unit: DirectShow and Media Foundation take log2 of seconds, so -6 is
+    1/64 s and -7 is 1/128 s. `white_balance` is a colour temperature in kelvin, `gain` the backend's raw
+    value.
+    """
+
+    exposure: float | None = None
+    white_balance: int | None = None
+    gain: float | None = None
+
+    def __bool__(self) -> bool:
+        return any(v is not None for v in (self.exposure, self.white_balance, self.gain))
+
+    def apply(self, cap: cv2.VideoCapture, name: str) -> None:
+        """Set the controls on an open camera, then log what the camera reports for each."""
+        if self.exposure is not None:
+            if sys.platform != "win32":
+                # V4L2 needs its automatic exposure off first (0.25 is "manual"). The Windows backends turn
+                # it off themselves when an exposure is set.
+                cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)
+            _set_control(cap, name, "exposure", cv2.CAP_PROP_EXPOSURE, self.exposure)
+        if self.white_balance is not None:
+            cap.set(cv2.CAP_PROP_AUTO_WB, 0)
+            if not _set_control(cap, name, "white balance", cv2.CAP_PROP_WB_TEMPERATURE, self.white_balance):
+                _set_control(
+                    cap, name, "white balance", cv2.CAP_PROP_WHITE_BALANCE_BLUE_U, self.white_balance
+                )
+        if self.gain is not None:
+            _set_control(cap, name, "gain", cv2.CAP_PROP_GAIN, self.gain)
+
+
+def _set_control(cap: cv2.VideoCapture, name: str, label: str, prop: int, value: float) -> bool:
+    """Set one control and log whether the camera took it. A camera that ignores it keeps its automatic."""
+    try:
+        accepted = bool(cap.set(prop, value))
+        reported = cap.get(prop)
+    except cv2.error as error:
+        log.warning("camera %s: %s %g failed: %s", name, label, value, error)
+        return False
+    if accepted:
+        log.info("camera %s: %s set to %g (camera reports %g)", name, label, value, reported)
+    else:
+        log.warning("camera %s: %s %g not accepted (camera reports %g)", name, label, value, reported)
+    return accepted
 
 
 class Source(Protocol):
@@ -56,8 +106,16 @@ class CameraSource:
     """A live camera (device index) or a stream URL, for example a phone running an IP camera app."""
 
     def __init__(
-        self, target: int | str, width: int, height: int, fps: int, *, preferred_backend: int = cv2.CAP_MSMF
+        self,
+        target: int | str,
+        width: int,
+        height: int,
+        fps: int,
+        *,
+        preferred_backend: int = cv2.CAP_MSMF,
+        controls: CameraControls | None = None,
     ):
+        self._controls = controls or CameraControls()
         self._first_frame: Frame | None = None
         self._stream = isinstance(target, str)
         if isinstance(target, str):
@@ -70,6 +128,8 @@ class CameraSource:
         if sys.platform != "win32":
             self._cap = self._open_capture(target, width, height, fps)
             self.backend = cv2.CAP_ANY
+            if self._controls:
+                self._controls.apply(self._cap, str(target))
             return
 
         backends = ((cv2.CAP_MSMF, "Media Foundation"), (cv2.CAP_DSHOW, "DirectShow"))
@@ -94,6 +154,8 @@ class CameraSource:
             log.info("camera %s: receiving frames through %s", target, name)
             self._cap, self._first_frame = cap, frame
             self.backend = backend
+            if self._controls:
+                self._controls.apply(cap, f"{target} ({name})")
             return
         raise OSError(f"camera {target}: {'; '.join(failures)}")
 
@@ -251,16 +313,19 @@ class TestPatternSource:
         pass
 
 
-def open_source(spec: str, width: int = 1280, height: int = 720, fps: int = 30) -> Source:
+def open_source(
+    spec: str, width: int = 1280, height: int = 720, fps: int = 30, controls: CameraControls | None = None
+) -> Source:
     """Open a source from a command-line value.
 
     `spec` is a camera index (`0`), a stream URL (`http://...`, `rtsp://...`), a video file path, or
-    `test` for the generated test pattern. Raises OSError when it cannot be opened.
+    `test` for the generated test pattern. Raises OSError when it cannot be opened. `controls` apply to a
+    camera index only: a stream, a file and the test pattern have no camera settings to fix.
     """
     if spec == TEST_PATTERN:
         return TestPatternSource(width, height, fps)
     if spec.isdigit():
-        return CameraSource(int(spec), width, height, fps)
+        return CameraSource(int(spec), width, height, fps, controls=controls)
     if "://" in spec:
         return CameraSource(spec, width, height, fps)
     if not Path(spec).is_file():
@@ -268,17 +333,22 @@ def open_source(spec: str, width: int = 1280, height: int = 720, fps: int = 30) 
     return FileSource(spec)
 
 
-def source_opener(spec: str, width: int, height: int, fps: int) -> Callable[[], Source]:
-    """Make an opener for one feed, with backend preference carried across reconnects."""
+def source_opener(
+    spec: str, width: int, height: int, fps: int, controls: CameraControls | None = None
+) -> Callable[[], Source]:
+    """Make an opener for one feed, with backend preference carried across reconnects. The controls are set
+    again on every reconnect, since a camera that was unplugged starts on its automatic again."""
     if sys.platform != "win32" or not spec.isdigit():
-        return partial(open_source, spec, width, height, fps)
+        return partial(open_source, spec, width, height, fps, controls)
 
     target = int(spec)
     preferred_backend = cv2.CAP_MSMF
 
     def open_camera() -> CameraSource:
         nonlocal preferred_backend
-        camera = CameraSource(target, width, height, fps, preferred_backend=preferred_backend)
+        camera = CameraSource(
+            target, width, height, fps, preferred_backend=preferred_backend, controls=controls
+        )
         # If this connection stops delivering frames, try the other backend first on the next open.
         preferred_backend = cv2.CAP_DSHOW if camera.backend == cv2.CAP_MSMF else cv2.CAP_MSMF
         return camera

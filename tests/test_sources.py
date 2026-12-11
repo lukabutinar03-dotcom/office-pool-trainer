@@ -152,3 +152,56 @@ def test_windows_camera_falls_back_to_directshow(monkeypatch, caplog, failure):
     directshow.read.assert_called_once()
     camera.close()
     directshow.release.assert_called_once()
+
+
+def _camera(accepts: set[int]) -> Mock:
+    """A camera that reads frames and accepts only the controls in `accepts`, reporting what it was given."""
+    values: dict[int, float] = {}
+    cap = Mock()
+    cap.isOpened.return_value = True
+    cap.read.return_value = (True, np.ones((4, 8, 3), np.uint8))
+
+    def set_prop(prop, value):
+        if prop in accepts or prop in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, cv2.CAP_PROP_FPS):
+            values[prop] = value
+            return True
+        return False
+
+    cap.set.side_effect = set_prop
+    cap.get.side_effect = lambda prop: values.get(prop, -1.0)
+    return cap
+
+
+def test_camera_controls_fix_exposure_white_balance_and_gain(monkeypatch, caplog):
+    cap = _camera({cv2.CAP_PROP_EXPOSURE, cv2.CAP_PROP_WB_TEMPERATURE, cv2.CAP_PROP_GAIN})
+    monkeypatch.setattr(sources, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cv2, "VideoCapture", lambda index, backend: cap)
+    controls = sources.CameraControls(exposure=-6, white_balance=4000, gain=10)
+    with caplog.at_level(logging.INFO):
+        camera = sources.source_opener("0", 1920, 1080, 30, controls)()
+    assert cap.get(cv2.CAP_PROP_EXPOSURE) == -6
+    assert cap.get(cv2.CAP_PROP_WB_TEMPERATURE) == 4000
+    assert cap.get(cv2.CAP_PROP_GAIN) == 10
+    assert "exposure set to -6" in caplog.text
+    assert "not accepted" not in caplog.text
+    camera.close()
+
+
+def test_camera_controls_log_what_the_camera_refuses(monkeypatch, caplog):
+    # This camera has no colour temperature control, only the older blue-balance one, and no gain.
+    cap = _camera({cv2.CAP_PROP_WHITE_BALANCE_BLUE_U})
+    monkeypatch.setattr(sources, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(cv2, "VideoCapture", lambda index, backend: cap)
+    with caplog.at_level(logging.INFO):
+        open_source("0", controls=sources.CameraControls(white_balance=4500, gain=3)).close()
+    assert cap.get(cv2.CAP_PROP_WHITE_BALANCE_BLUE_U) == 4500
+    assert "gain 3 not accepted" in caplog.text
+
+
+def test_no_camera_controls_leave_the_camera_on_automatic(monkeypatch):
+    cap = _camera(set())
+    monkeypatch.setattr(sources, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cv2, "VideoCapture", lambda index, backend: cap)
+    sources.source_opener("0", 1920, 1080, 30, sources.CameraControls())().close()
+    touched = {call.args[0] for call in cap.set.call_args_list}
+    assert touched == {cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, cv2.CAP_PROP_FPS}

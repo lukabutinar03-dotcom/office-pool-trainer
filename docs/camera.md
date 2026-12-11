@@ -28,6 +28,27 @@ cannot open the camera or read its first frame. If an open camera stops deliveri
 the other backend first on the next connection. The app log reports which backend delivers frames and the
 frame rate it actually gets.
 
+## Fixing the exposure and white balance
+By default the camera sets its own exposure and white balance. It changes them with the daylight and with
+what is on the table, and the cloth's and the balls' colours drift with them (on 4 December part of the cloth
+moved 4 to 6 hue steps, #38). Telling balls apart by colour, snooker most of all, needs the colours to stay put
+(#129). Three options fix them, each on its own; any left out stays automatic:
+
+- `--exposure`: in the backend's own unit. On Windows this is log2 of seconds: `-6` is 1/64 s, `-7` is
+  1/128 s. A shorter exposure blurs moving balls less but makes the picture darker.
+- `--white-balance KELVIN`: a colour temperature, for example `4000` under a warm lamp.
+- `--gain`: brightens a short exposure, at the cost of noise.
+
+The app sets them every time it connects, and logs what the camera reports for each, for example
+`camera 0 (DirectShow): exposure set to -6 (camera reports -6)`. A camera or backend that refuses one logs
+`not accepted` and keeps that setting automatic. If that happens with Media Foundation, the backend may not
+pass the setting on; check the log after a reconnect through DirectShow.
+
+To find the values, start with the room lit as usual and the lamp on. Try exposures from `-5` to `-8` until the
+cloth is evenly lit with no white patches on the balls, then a white balance that makes the cue ball look white,
+and only then add gain if the picture is too dark. Pass them to the app task with `-ExtraArgs`, for example
+`-ExtraArgs '--exposure -6 --white-balance 4000'` (see [deployment](deployment.md)).
+
 ## Load on the PC
 Measured with stage 1's `replay.py`, 1080p at 30 fps with a 10 s replay: about 220 MB of memory and about 14% of the CPU (all 16 threads).
 
