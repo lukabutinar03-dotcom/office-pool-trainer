@@ -12,7 +12,7 @@ from feed import Feed
 from frames import LENS_CENTRE, LENS_FOCAL, Frame, Transform, make_transform, parse_crop
 from shot_replay import ClipSettings
 from shots import ShotSettings
-from sources import TEST_PATTERN, source_opener
+from sources import TEST_PATTERN, CameraControls, source_opener
 
 FrameWatcher = Callable[[float, Frame], None]
 
@@ -46,6 +46,24 @@ def add_camera_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--width", type=int, default=1920, help="camera width to ask for (default 1920)")
     p.add_argument("--height", type=int, default=1080, help="camera height to ask for (default 1080)")
     p.add_argument("--fps", type=int, default=30, help="camera frame rate to ask for (default 30)")
+    # Fixed picture settings for the table camera. Its automatic exposure and white balance shift the colours
+    # with the light and with what is on the table, which moves the cloth and the balls' colours (#129).
+    p.add_argument(
+        "--exposure",
+        type=float,
+        help="table camera: fixed exposure, in the camera's unit (on Windows log2 of seconds, so -6 is"
+        " 1/64 s); left out = automatic",
+    )
+    p.add_argument(
+        "--white-balance",
+        type=int,
+        metavar="KELVIN",
+        help="table camera: fixed white balance as a colour temperature, for example 4000;"
+        " left out = automatic",
+    )
+    p.add_argument(
+        "--gain", type=float, help="table camera: fixed gain, in the camera's unit; left out = automatic"
+    )
     p.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the table image")
     p.add_argument("--crop", type=crop_arg, help="cut the table image to x,y,w,h (camera pixels)")
     p.add_argument(
@@ -102,6 +120,10 @@ def check_camera_options(p: argparse.ArgumentParser, args: argparse.Namespace) -
         p.error("--lens-focal must be more than 0")
     if not -30 <= args.tilt <= 30:
         p.error("--tilt must be -30 to 30 degrees")
+    if args.white_balance is not None and not 1000 <= args.white_balance <= 15000:
+        p.error("--white-balance must be 1000 to 15000 kelvin")
+    if args.gain is not None and args.gain < 0:
+        p.error("--gain must be 0 or more")
 
 
 # (option, ShotSettings field, type, help). The default comes from ShotSettings.
@@ -263,10 +285,11 @@ def make_feed(
     transform: Transform,
     history: float = 0.0,
     on_frame: FrameWatcher | None = None,
+    controls: CameraControls | None = None,
 ) -> Feed:
     return Feed(
         name,
-        source_opener(spec, args.width, args.height, args.fps),
+        source_opener(spec, args.width, args.height, args.fps, controls),
         args.delay,
         transform,
         args.jpeg_quality,
@@ -285,7 +308,8 @@ def make_feeds(
     table_transform = make_transform(
         args.rotate, args.crop, args.straighten, args.lens_focal, args.tilt, args.lens_centre
     )
-    table = make_feed("table", args.camera, args, table_transform, history, on_table_frame)
+    controls = CameraControls(args.exposure, args.white_balance, args.gain)
+    table = make_feed("table", args.camera, args, table_transform, history, on_table_frame, controls)
     stroke = None
     if args.stroke:
         stroke = make_feed("stroke", args.stroke, args, make_transform(args.stroke_rotate), history=history)
