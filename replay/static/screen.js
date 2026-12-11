@@ -617,7 +617,10 @@ function showSavedVideo(source) {
 
 function waitForMedia(target, event, signal) {
   return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     function finish(callback, value) {
@@ -641,7 +644,7 @@ async function playReplayStream(body, duration, signal) {
   try {
     while (true) {
       const { done, value } = await reader.read();
-      signal.throwIfAborted();
+      if (signal.aborted) return;
       if (done) break;
       buffer.appendBuffer(value);
       await waitForMedia(buffer, "updateend", signal);
@@ -663,7 +666,7 @@ async function watchSavedReplay({ id, duration }) {
   try {
     const format = streaming ? "playback" : "export";
     const result = await fetch(`/api/shots/saved/${id}/${format}`, { signal: request.signal });
-    request.signal.throwIfAborted();
+    if (request.signal.aborted) return;
     if (result.status === 404) {
       playerStatus.textContent = "That replay is no longer available.";
       return;
@@ -673,7 +676,7 @@ async function watchSavedReplay({ id, duration }) {
       await playReplayStream(result.body, duration, request.signal);
     } else {
       const video = await result.blob();
-      request.signal.throwIfAborted();
+      if (request.signal.aborted) return;
       showSavedVideo(video);
     }
   } catch {
