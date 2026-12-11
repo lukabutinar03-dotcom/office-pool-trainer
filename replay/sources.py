@@ -44,32 +44,65 @@ class CameraControls:
     def __bool__(self) -> bool:
         return any(v is not None for v in (self.exposure, self.white_balance, self.gain))
 
-    def apply(self, cap: cv2.VideoCapture, name: str) -> None:
+    def apply(self, cap: cv2.VideoCapture, name: str, backend: int) -> None:
         """Set the controls on an open camera, then log what the camera reports for each."""
         if self.exposure is not None:
-            if sys.platform != "win32":
-                # V4L2 needs its automatic exposure off first (0.25 is "manual"). The Windows backends turn
-                # it off themselves when an exposure is set.
-                cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)
-            _set_control(cap, name, "exposure", cv2.CAP_PROP_EXPOSURE, self.exposure)
+            exposure_mode = (cv2.CAP_PROP_AUTO_EXPOSURE, 1) if backend == cv2.CAP_V4L2 else None
+            _set_control(
+                cap, name, "exposure", cv2.CAP_PROP_EXPOSURE, self.exposure, manual_mode=exposure_mode
+            )
         if self.white_balance is not None:
-            cap.set(cv2.CAP_PROP_AUTO_WB, 0)
-            if not _set_control(cap, name, "white balance", cv2.CAP_PROP_WB_TEMPERATURE, self.white_balance):
-                _set_control(
-                    cap, name, "white balance", cv2.CAP_PROP_WHITE_BALANCE_BLUE_U, self.white_balance
-                )
+            temperature = cv2.CAP_PROP_TEMPERATURE if backend == cv2.CAP_MSMF else cv2.CAP_PROP_WB_TEMPERATURE
+            white_balance_mode = (cv2.CAP_PROP_AUTO_WB, 0) if backend == cv2.CAP_V4L2 else None
+            _set_control(
+                cap, name, "white balance", temperature, self.white_balance, manual_mode=white_balance_mode
+            )
         if self.gain is not None:
             _set_control(cap, name, "gain", cv2.CAP_PROP_GAIN, self.gain)
 
 
-def _set_control(cap: cv2.VideoCapture, name: str, label: str, prop: int, value: float) -> bool:
-    """Set one control and log whether the camera took it. A camera that ignores it keeps its automatic."""
+def _set_control(
+    cap: cv2.VideoCapture,
+    name: str,
+    label: str,
+    prop: int,
+    value: float,
+    *,
+    manual_mode: tuple[int, int] | None = None,
+) -> None:
+    if manual_mode is None:
+        _write_control(cap, name, label, prop, value)
+        return
+
+    mode_prop, manual = manual_mode
+    try:
+        previous = cap.get(mode_prop)
+    except cv2.error as error:
+        log.warning("camera %s: could not read %s mode: %s", name, label, error)
+        return
+    # V4L2 exposure modes are 0–3 and auto white balance is a boolean.
+    valid_modes = (0, 1, 2, 3) if mode_prop == cv2.CAP_PROP_AUTO_EXPOSURE else (0, 1)
+    if previous not in valid_modes:
+        log.warning("camera %s: %s mode unavailable (camera reports %g)", name, label, previous)
+        return
+    changed = previous != manual
+    if changed and not _write_control(cap, name, f"{label} mode", mode_prop, manual):
+        return
+    if not _write_control(cap, name, label, prop, value) and changed:
+        _write_control(cap, name, f"{label} mode restore", mode_prop, previous)
+
+
+def _write_control(cap: cv2.VideoCapture, name: str, label: str, prop: int, value: float) -> bool:
     try:
         accepted = bool(cap.set(prop, value))
-        reported = cap.get(prop)
     except cv2.error as error:
         log.warning("camera %s: %s %g failed: %s", name, label, value, error)
         return False
+    try:
+        reported = cap.get(prop)
+    except cv2.error as error:
+        log.warning("camera %s: %s %g accepted=%s, readback failed: %s", name, label, value, accepted, error)
+        return accepted
     if accepted:
         log.info("camera %s: %s set to %g (camera reports %g)", name, label, value, reported)
     else:
@@ -129,7 +162,8 @@ class CameraSource:
             self._cap = self._open_capture(target, width, height, fps)
             self.backend = cv2.CAP_ANY
             if self._controls:
-                self._controls.apply(self._cap, str(target))
+                backend = int(self._cap.get(cv2.CAP_PROP_BACKEND))
+                self._controls.apply(self._cap, str(target), backend)
             return
 
         backends = ((cv2.CAP_MSMF, "Media Foundation"), (cv2.CAP_DSHOW, "DirectShow"))
@@ -155,7 +189,7 @@ class CameraSource:
             self._cap, self._first_frame = cap, frame
             self.backend = backend
             if self._controls:
-                self._controls.apply(cap, f"{target} ({name})")
+                self._controls.apply(cap, f"{target} ({name})", backend)
             return
         raise OSError(f"camera {target}: {'; '.join(failures)}")
 

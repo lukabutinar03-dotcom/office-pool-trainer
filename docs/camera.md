@@ -40,9 +40,9 @@ moved 4 to 6 hue steps, #38). Telling balls apart by colour, snooker most of all
 - `--gain`: brightens a short exposure, at the cost of noise.
 
 The app sets them every time it connects, and logs what the camera reports for each, for example
-`camera 0 (DirectShow): exposure set to -6 (camera reports -6)`. A camera or backend that refuses one logs
-`not accepted` and keeps that setting automatic. If that happens with Media Foundation, the backend may not
-pass the setting on; check the log after a reconnect through DirectShow.
+`camera 0 (DirectShow): exposure set to -6 (camera reports -6)`. Refused settings are logged and the camera
+keeps streaming. On V4L2, if the mode was switched to manual and the value is refused, the app tries to
+restore the previous mode. White balance requires a colour-temperature control.
 
 To find the values, start with the room lit as usual and the lamp on. Try exposures from `-5` to `-8` until the
 cloth is evenly lit with no white patches on the balls, then a white balance that makes the cue ball look white,
