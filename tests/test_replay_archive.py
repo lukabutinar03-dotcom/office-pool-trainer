@@ -2,6 +2,7 @@ import asyncio
 import sqlite3
 import threading
 from contextlib import closing
+from io import BytesIO
 
 import av
 import cv2
@@ -10,7 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from feed import Feed
 from frames import as_jpeg
-from replay_archive import ReplayArchive
+from replay_archive import ReplayArchive, SavedReplay
+from replay_export import stream_mp4
 from shot_replay import Clip, ClipSettings, ShotReplay
 from shots import Balls, Shot
 from trails import Trails
@@ -119,6 +121,55 @@ def test_export_downloads_timed_video_without_starting_playback(tmp_path, with_s
         assert not video.read()[0]
     finally:
         video.release()
+
+
+@pytest.mark.parametrize("with_stroke", [False, True])
+def test_saved_player_gets_smaller_video_with_the_same_timing(tmp_path, with_stroke):
+    now = 0.0
+    table = Feed("table", lambda: None, delay=1, history=10, clock=lambda: now)
+    stroke = Feed("stroke", lambda: None, delay=1, history=10, clock=lambda: now)
+    archive = ReplayArchive(tmp_path / "replays.sqlite3", (table, stroke))
+    try:
+        table.add_frame(np.full((1080, 1440, 3), 30, np.uint8))
+        if with_stroke:
+            stroke.add_frame(np.full((1080, 1080, 3), 200, np.uint8))
+        now = 0.25
+        table.add_frame(np.full((1080, 1440, 3), 120, np.uint8))
+        archive.record(Clip(1, 0, 0.5), 1)
+    finally:
+        archive.close()
+
+    client = TestClient(create_app(table, archive=archive))
+    assert client.get("/api/shots/saved/2/playback").status_code == 404
+    response = client.get("/api/shots/saved/1/playback")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "video/mp4"
+    assert "content-disposition" not in response.headers
+    assert client.get("/api/status").json()["shots"]["replay"] is None
+
+    with av.open(BytesIO(response.content)) as video:
+        stream = video.streams.video[0]
+        assert stream.codec_context.name == "h264"
+        assert stream.codec_context.extradata[1:4].hex() == "42c02a"
+        assert (stream.width, stream.height) == (1260 if with_stroke else 720, 540)
+        timeline = []
+        for frame in video.decode(stream):
+            image = frame.to_ndarray(format="bgr24")
+            timeline.append(frame.time)
+            assert image[8, 8].mean() == pytest.approx(30 if frame.time < 0.25 else 120, abs=8)
+            if with_stroke:
+                assert image[8, 800].mean() == pytest.approx(200, abs=8)
+        assert timeline == pytest.approx([i / 30 for i in range(15)])
+
+
+def test_playback_sends_a_decodable_fragment_before_the_end():
+    jpeg = as_jpeg(np.full((32, 48, 3), 30, np.uint8))
+    replay = SavedReplay(1, 1, {"table": [(0, jpeg)]})
+
+    with closing(stream_mp4(replay)) as chunks:
+        initial_video = next(chunks) + next(chunks)
+        with av.open(BytesIO(initial_video)) as video:
+            assert 0 < sum(1 for _ in video.decode(video=0)) < 30
 
 
 def test_replay_last_loads_its_saved_clip_after_buffer_expiry(tmp_path):

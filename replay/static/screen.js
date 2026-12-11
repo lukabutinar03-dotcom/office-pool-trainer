@@ -580,44 +580,107 @@ const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", time
 const savedPlayer = $("#saved-player");
 const savedVideo = savedPlayer.querySelector("video");
 const playerStatus = savedPlayer.querySelector("[role=status]");
+const replayCodec = 'video/mp4; codecs="avc1.42C02A"';
 let replayRequest;
 let replayVideoUrl;
 
-savedPlayer.addEventListener("close", () => {
-  replayRequest.abort();
+function clearSavedVideo() {
+  replayRequest?.abort();
   savedVideo.pause();
   savedVideo.removeAttribute("src");
   savedVideo.load();
   savedVideo.hidden = true;
   if (replayVideoUrl) URL.revokeObjectURL(replayVideoUrl);
   replayVideoUrl = undefined;
+}
+
+savedPlayer.addEventListener("close", () => {
+  if (!savedPlayer.open) clearSavedVideo();
 });
 
 savedVideo.addEventListener("error", () => {
-  if (savedPlayer.open) playerStatus.textContent = "Could not play this replay. Try again.";
+  if (!savedPlayer.open) return;
+  replayRequest?.abort();
+  playerStatus.textContent = "Could not play this replay. Try again.";
 });
 
-async function watchSavedReplay(replayId) {
+savedVideo.addEventListener("loadeddata", () => {
+  if (!savedPlayer.open) return;
+  savedVideo.hidden = false;
+  playerStatus.textContent = "";
+});
+
+function showSavedVideo(source) {
+  replayVideoUrl = URL.createObjectURL(source);
+  savedVideo.src = replayVideoUrl;
+}
+
+function waitForMedia(target, event, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    function finish(callback, value) {
+      listeners.abort();
+      callback(value);
+    }
+    target.addEventListener(event, () => finish(resolve), options);
+    target.addEventListener("error", () => finish(reject, new Error("Could not buffer replay")), options);
+    signal.addEventListener("abort", () => finish(reject, signal.reason), options);
+  });
+}
+
+async function playReplayStream(body, duration, signal) {
+  const media = new MediaSource();
+  const opened = waitForMedia(media, "sourceopen", signal);
+  showSavedVideo(media);
+  await opened;
+  const buffer = media.addSourceBuffer(replayCodec);
+  media.duration = duration;
+  const reader = body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      buffer.appendBuffer(value);
+      await waitForMedia(buffer, "updateend", signal);
+    }
+    media.endOfStream();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function watchSavedReplay({ id, duration }) {
+  clearSavedVideo();
   const request = new AbortController();
   replayRequest = request;
-  savedPlayer.querySelector("h2").textContent = `Saved replay #${replayId}`;
+  savedPlayer.querySelector("h2").textContent = `Saved replay #${id}`;
   playerStatus.textContent = "Preparing video…";
   savedPlayer.showModal();
+  const streaming = typeof MediaSource !== "undefined" && MediaSource.isTypeSupported(replayCodec);
   try {
-    const result = await fetch(`/api/shots/saved/${replayId}/export`, { signal: request.signal });
+    const format = streaming ? "playback" : "export";
+    const result = await fetch(`/api/shots/saved/${id}/${format}`, { signal: request.signal });
+    request.signal.throwIfAborted();
     if (result.status === 404) {
       playerStatus.textContent = "That replay is no longer available.";
       return;
     }
     if (!result.ok) throw new Error();
-    const video = await result.blob();
-    if (request.signal.aborted || !savedPlayer.open) return;
-    replayVideoUrl = URL.createObjectURL(video);
-    savedVideo.src = replayVideoUrl;
-    savedVideo.hidden = false;
-    playerStatus.textContent = "";
+    if (streaming) {
+      await playReplayStream(result.body, duration, request.signal);
+    } else {
+      const video = await result.blob();
+      request.signal.throwIfAborted();
+      showSavedVideo(video);
+    }
   } catch {
-    if (!request.signal.aborted) playerStatus.textContent = "Could not play this replay. Try again.";
+    if (!request.signal.aborted) {
+      request.abort();
+      playerStatus.textContent = "Could not play this replay. Try again.";
+    }
   }
 }
 
@@ -639,7 +702,7 @@ async function openSavedReplays() {
       const date = savedDate.format(replay.recorded_at * 1000);
       button.textContent = `#${replay.id} · ${date} · ${replay.duration.toFixed(1)} s`;
       button.setAttribute("aria-haspopup", "dialog");
-      button.addEventListener("click", () => watchSavedReplay(replay.id));
+      button.addEventListener("click", () => watchSavedReplay(replay));
       const download = document.createElement("button");
       download.type = "button";
       download.textContent = "Export MP4";

@@ -38,7 +38,7 @@ from game_kinds import GAME_KINDS
 from games import Table
 from layout import CueIdentity, table_layout
 from replay_archive import ReplayArchive, SavedReplay
-from replay_export import export_mp4
+from replay_export import export_mp4, stream_mp4
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from store import Store
@@ -351,6 +351,10 @@ def create_app(
         if replay is None:
             raise HTTPException(404, "This replay is no longer available.")
         return replay
+
+    @app.get("/api/shots/saved/{replay_id}/playback")
+    def saved_replay_video(replay_id: int) -> StreamingResponse:
+        return StreamingResponse(stream_mp4(load_saved_replay(replay_id)), media_type="video/mp4")
 
     @app.get("/api/shots/saved/{replay_id}/export")
     def export_saved_replay(replay_id: int) -> Response:
