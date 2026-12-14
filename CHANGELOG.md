@@ -20,6 +20,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Quick live shot controls for WPA pool, with manual entry and optional camera replay (#116).
 - WPA 8-ball with confirmed shots, solids and stripes, break choices, ball in hand, and rack results (#119).
 - `--exposure`, `--white-balance` and `--gain` fix the table camera's picture settings, so ball and cloth colours no
   longer drift with the camera's automatic settings (#129). Left out, the camera stays automatic as before.

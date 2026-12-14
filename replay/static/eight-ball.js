@@ -54,11 +54,11 @@ const EightBallRemote = (() => {
     const key = `${game.id}:${rack.revision}`;
     if (rackDraft?.key !== key) {
       rackDraft = {
-        key, potted: new Set(), off: new Set(), showOff: false, foul: "", rails: "",
+        key, potted: new Set(), off: new Set(), details: false, foul: "",
         mode: "uncalled", ball: "", pocket: "", made: "",
       };
     }
-    const command = (action, args = {}) => send(action, { revision: rack.revision, ...args });
+    const command = (action, args = {}) => send(action, { game: game.id, revision: rack.revision, ...args });
     const player = nameOf(turn);
     header(`WPA 8-ball · ${game.rulebook}`, rack.winner !== null ? `${nameOf(rack.winner)} won the rack`
       : rack.choices.length ? `${player} chooses` : rack.breaking ? `${player} breaks` : `${player} to shoot`);
@@ -76,8 +76,8 @@ const EightBallRemote = (() => {
       return;
     }
 
-    box.append(rackGroups(game, rack));
-    actions.append(button("Undo last action", () => command("rack_undo"), { disabled: !rack.can_undo }));
+    actions.append(button(rack.last_event?.action === "shot" ? "Undo last shot" : "Undo last action",
+      () => command("rack_undo"), { disabled: !rack.can_undo, key: "rack-undo" }));
     if (rack.winner !== null) {
       actions.append(button("Save result", () => send("end", { winner: rack.winner }), { cls: "go" }));
     } else if (rack.choices.length) {
@@ -97,28 +97,34 @@ const EightBallRemote = (() => {
     if (rack.winner === null) {
       box.append(button("End rack", () => { local = "end"; render(); }, { cls: "end" }));
     }
-    box.append(shotButtons());
+    box.append(rackGroups(game, rack));
+    box.append(el("div", { className: "row" },
+      button("Replay last shot", () => send("rack_replay", { game: game.id, replay: rack.latest_replay }, true),
+        { disabled: !rack.latest_replay }),
+      button("Skip replay", () => send("skip"))));
   }
 
   function renderRackShot(box, actions, rack, submit) {
     const draft = rackDraft;
     const set = (key) => (value) => { draft[key] = value; };
-    box.append(rackBalls("Pocketed balls", rack.remaining, draft.potted, draft.off));
-    if (draft.showOff) {
-      box.append(rackBalls("Balls driven off the table", rack.remaining, draft.off, draft.potted));
-    } else {
-      box.append(button("Record balls driven off the table", () => { draft.showOff = true; render(); }, { cls: "quiet" }));
-    }
-    box.append(rackSelect("Foul", [["", "None"], ...FOUL_KINDS.map(([id, label]) =>
-      [id, id === "cue_ball" ? "Scratch or cue ball off the table" : label])], draft.foul, set("foul")));
-
+    const form = el("section", { className: "shot-form", "aria-label": "Shot result" });
+    form.append(rackBalls("Pocketed balls", rack.remaining, draft.potted, draft.off));
+    const scratch = button("Scratch", () => { draft.foul = draft.foul === "cue_ball" ? "" : "cue_ball"; render(); },
+      { key: "rack-scratch" });
+    scratch.setAttribute("aria-pressed", String(draft.foul === "cue_ball"));
+    form.append(scratch);
+    const details = el("details", { open: draft.details },
+      el("summary", { textContent: "Shot details", "data-focus-key": "rack-shot-details" }));
+    details.addEventListener("toggle", () => { draft.details = details.open; });
+    const fields = el("div", { className: "shot-form-fields" });
+    fields.append(
+      rackBalls("Balls driven off the table", rack.remaining, draft.off, draft.potted),
+      rackSelect("Foul", [["", "None"], ...FOUL_KINDS.map(([id, label]) =>
+        [id, id === "cue_ball" ? "Scratch or cue ball off the table" : label])], draft.foul, set("foul")),
+    );
     const dryBreak = rack.breaking && !draft.potted.size && !draft.off.size && !draft.foul;
-    if (dryBreak) {
-      box.append(rackSelect("Did four or more object balls reach a rail?",
-        [["", "Select an answer"], ["yes", "Yes"], ["no", "No"]], draft.rails, set("rails")));
-    }
     if (!rack.breaking) {
-      box.append(rackSelect("Shot type", [
+      fields.append(rackSelect("Shot type", [
         ["uncalled", "No explicit call"], ["called", "Called ball and pocket"], ["safety", "Declared safety"],
       ], draft.mode, set("mode")));
     }
@@ -126,17 +132,26 @@ const EightBallRemote = (() => {
     const made = called && draft.potted.has(Number(draft.ball));
     if (called) {
       const pockets = [["", "Choose a pocket"], ...rack.pockets.map((p) => [p, p.replace("-", " ")])];
-      box.append(
+      fields.append(
         rackSelect("Called ball", [["", "Choose a ball"], ...rack.targets.map((b) => [b, String(b)])], draft.ball, set("ball")),
         rackSelect("Called pocket", pockets, draft.pocket, set("pocket")),
       );
-      if (made) box.append(rackSelect("Pocket where the called ball went in", pockets, draft.made, set("made")));
+      if (made) fields.append(rackSelect("Pocket where the called ball went in", pockets, draft.made, set("made")));
     }
+    details.append(fields);
+    form.append(details);
+    box.append(form);
     const shot = {
       potted: [...draft.potted], off: [...draft.off], foul: draft.foul || null, mode: draft.mode,
-      short_break: dryBreak && draft.rails ? draft.rails === "no" : null,
       ...(called ? { ball: Number(draft.ball), pocket: draft.pocket, made_pocket: made ? draft.made : null } : {}),
     };
+    if (dryBreak) {
+      form.append(el("p", { className: "shot-rule", textContent: "A legal dry break needs four object balls to reach a rail." }),
+        el("div", { className: "row" },
+          button("Legal dry break", () => submit({ ...shot, short_break: false })),
+          button("Illegal dry break", () => submit({ ...shot, short_break: true }))));
+      return;
+    }
     const obvious = rack.targets.filter((ball) => draft.potted.has(ball));
     const quick = draft.mode === "uncalled" && !draft.off.size && !draft.foul && obvious.length === 1;
     const label = quick ? "Record without a made call"
@@ -144,7 +159,7 @@ const EightBallRemote = (() => {
         ? "Confirm miss" : "Confirm shot";
     actions.append(button(label, () => submit(shot), {
       cls: quick ? "quiet" : "go",
-      disabled: (dryBreak && !draft.rails) || (called && (!draft.ball || !draft.pocket || (made && !draft.made))),
+      disabled: called && (!draft.ball || !draft.pocket || (made && !draft.made)),
       key: "confirm-rack-shot",
     }));
     if (quick) {

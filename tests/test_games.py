@@ -5,6 +5,7 @@ both count, and *Undo* takes back the tap it names. The turn rules themselves ar
 import itertools
 from dataclasses import replace
 from datetime import datetime
+from unittest.mock import Mock
 
 import pytest
 from game_kinds import CUE_BALL, GAME_KINDS, WPA_EDITION, BallType, GameKind
@@ -335,6 +336,62 @@ def test_wpa_restart_retry_undo_and_delayed_phone_commands(table, store, clock, 
     ok(send(table, "rematch", breaker=bor))
     assert table.view()["game"]["rulebook"] == WPA_EDITION
     assert not rack_action(table, game=game_id, potted=[2])["ok"]
+
+
+def test_wpa_eight_ball_live_detection_does_not_score_and_replays_the_selected_key(store, clock):
+    shots = ShotReplay(clock=clock, trails=False)
+    review = Mock(wraps=shots.replay_by_key)
+    shots.replay_by_key = review
+    table = Table(store, shots, clock=clock)
+    ana, bor = start(table, "Ana", "Bor", kind="8-ball", rulebook=WPA_EDITION)
+    started = clock.now
+    assert rack_score(table)["rack"]["latest_replay"] is None
+    clock.now += 3
+    first = shots.add(Shot(started + 1, started + 2), now=clock.now)
+    shown = rack_score(table)
+    assert shown["rack"]["latest_replay"] == first.key
+    clock.now += 2
+    second = shots.add(Shot(started + 3, started + 4), now=clock.now)
+    current = rack_score(table)
+    assert current["rack"]["latest_replay"] == second.key
+    assert current["rack"]["revision"] == shown["rack"]["revision"]
+    assert current["shots"] == 0 and current["turn"] == ana
+
+    # A phone still showing the older clip must never replay the newer one instead.
+    assert not send(table, "rack_replay", replay=first.key)["ok"]
+    review.assert_called_once_with(first.key)
+    ok(send(table, "rack_replay", replay=second.key))
+    assert shots.frame_time(clock.now) == second.start
+
+    ok(rack_action(table, potted=[1, 15], foul="cue_ball"))
+    score = rack_score(table)
+    assert score["turn"] == bor and score["shots"] == 1
+    assert score["rack"]["last_event"]["potted"] == [1, 15]
+    ok(rack_action(table, "rack_undo"))
+    assert rack_score(table)["shots"] == 0 and rack_score(table)["turn"] == ana
+
+
+def test_wpa_eight_ball_rerack_excludes_detections_from_the_previous_break(store, clock):
+    shots = ShotReplay(clock=clock, trails=False)
+    table = Table(store, shots, clock=clock)
+    start(table, "Ana", "Bor", kind="8-ball", rulebook=WPA_EDITION)
+    started = clock.now
+    clock.now += 3
+    old_break = shots.add(Shot(started + 1, started + 2), now=clock.now)
+    ok(rack_action(table, potted=[8]))
+    stale_revision = rack_score(table)["rack"]["revision"]
+    ok(rack_action(table, "rack_choice", choice="rebreak"))
+    clock.now += 3
+    crossing = shots.add(Shot(started + 2, started + 5), now=clock.now)
+    assert rack_score(table)["rack"]["latest_replay"] is None
+    new_break = shots.add(Shot(started + 4, started + 5), now=clock.now)
+    table = Table(store, shots, clock=clock)
+
+    assert rack_score(table)["rack"]["latest_replay"] == new_break.key
+    assert rack_action(table, revision=stale_revision, potted=[1])["conflict"]
+    for clip in (old_break, crossing):
+        assert not send(table, "rack_replay", replay=clip.key)["ok"]
+    ok(rack_action(table, potted=[1]))
 
 
 def test_wpa_tournament_advances_using_the_rack_winner(table):

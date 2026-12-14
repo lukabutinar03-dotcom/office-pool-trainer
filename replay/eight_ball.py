@@ -15,6 +15,7 @@ class Rack:
     turn: int
     sides: dict[int, Side]
     original_breaker: int
+    started_at: float
     breaking: bool = True
     down: set[int] = field(default_factory=set)
     groups: dict[int, str] = field(default_factory=dict)
@@ -38,7 +39,10 @@ class Rack:
             targets |= {8}
         return targets
 
-    def view(self) -> dict:
+    def view(self, detections: dict[str, float]) -> dict:
+        latest_replay = next(
+            (key for key in reversed(detections) if detections[key] >= self.started_at), None
+        )
         last = self.last
         return {
             "breaking": self.breaking,
@@ -54,6 +58,7 @@ class Rack:
             ],
             "pockets": POCKETS,
             "revision": self.revision,
+            "latest_replay": latest_replay,
             "can_undo": last is not None,
             "last_event": None
             if last is None
@@ -122,24 +127,24 @@ class Rack:
         return sorted(balls)
 
 
-def new_rack(game: Game, breaker: int) -> Rack:
-    return Rack(breaker, {player: Side(player) for player in game.players}, breaker)
+def new_rack(game: Game, breaker: int, started_at: float) -> Rack:
+    return Rack(breaker, {player: Side(player) for player in game.players}, breaker, started_at)
 
 
 def play(game: Game, events: list[RackEvent]) -> Rack:
-    rack = new_rack(game, game.breaker)
+    rack = new_rack(game, game.breaker, game.started_at)
     for event in events:
         if event.undone:
             continue
         if event.action == "shot":
             _play_shot(game, rack, event.detail)
         elif event.action == "stalemate":
-            rack = new_rack(game, rack.original_breaker)
+            rack = new_rack(game, rack.original_breaker, event.detail.get("started_at", rack.started_at))
         else:
             choice = event.detail["choice"]
             if choice in ("rebreak", "other_rebreak"):
                 breaker = rack.turn if choice == "rebreak" else game.opponent(rack.turn)
-                rack = new_rack(game, breaker)
+                rack = new_rack(game, breaker, event.detail.get("started_at", rack.started_at))
             else:
                 rack.choices = ()
                 scratched = rack.last is not None and rack.last.detail.get("foul") == "cue_ball"
