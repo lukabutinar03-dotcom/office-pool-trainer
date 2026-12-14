@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Recover individual balls in a tight rack when the foreground merges into a single patch (#52).
 - Keep clustered balls visible when their edges line up like a cue shaft (#52).
 - Keep a visible ball detected when a cue connects its outline to a reaching hand (#52).
 - Virtual table balls are smaller relative to the playing surface (#132).

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from compare_detection import learn_full, read_image, score
 from shots import ShotSettings, find_balls
@@ -20,4 +21,43 @@ def test_marked_table_positions(calibrated_table, name):
     balls = find_balls(read_image(FRAMES / name), ShotSettings(), calibrated_table)
     expected = [(x, y, None) for x, y in CENTRES[name]]
     errors = score(expected, balls.centres, [None] * len(balls), radius=3.5)
+    assert not errors["missed"] and not errors["phantom"], errors
+
+
+def test_a_tight_rack_from_the_table_camera_is_found_without_a_separate_ball():
+    # These crops show the same patch of cloth with a rack and with the table empty.
+    # Reuse the surrounding cloth and rails from the ordinary marked-frame calibration.
+    rack = FRAMES.parent / "rack"
+    empty = read_image(rack / "empty.png")
+    height, width = empty.shape[:2]
+    x, y = 337, 100
+    region = np.s_[y : y + height, x : x + width]
+    references = [read_image(path) for path in sorted(FRAMES.glob("calibration-*.png"))]
+    for frame in references:
+        frame[region] = empty
+    table = learn_full(references, ShotSettings())
+    frame = references[0].copy()
+    frame[region] = read_image(rack / "ready.png")
+
+    balls = find_balls(frame, ShotSettings(), table)
+
+    centres = [
+        (354, 137),
+        (362, 134),
+        (363, 144),
+        (371, 129),
+        (372, 137),
+        (371, 148),
+        (379, 122),
+        (380, 132),
+        (380, 142),
+        (379, 152),
+        (387, 118),
+        (390, 129),
+        (390, 139),
+        (390, 149),
+        (388, 157),
+    ]
+    expected = [(x, y, None) for x, y in centres]
+    errors = score(expected, balls.centres, [None] * len(balls), radius=4)
     assert not errors["missed"] and not errors["phantom"], errors
