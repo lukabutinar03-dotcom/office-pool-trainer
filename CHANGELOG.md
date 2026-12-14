@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Virtual table balls are smaller relative to the playing surface (#132).
 - Reduce false replays from racking, hand-placed balls that keep rolling, and small detection shifts near a resting ball (#52).
 - Saved shots open faster in the replay player.
 - Quickly restarting a replay triggers the fade and, when sound is enabled, the rewind effect again.
