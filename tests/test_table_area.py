@@ -346,6 +346,16 @@ def test_a_solid_object_the_size_of_a_break_rack_is_not_split_into_balls():
     )
 
 
+def test_round_markings_on_a_solid_object_are_not_balls():
+    frame = table()
+    cv2.rectangle(frame, (170, 170), (199, 199), (20, 20, 20), -1)
+    for row in range(3):
+        for column in range(3):
+            cv2.circle(frame, (175 + 10 * column, 175 + 10 * row), 4, (30, 30, 30), -1)
+
+    assert len(find_balls(frame, ShotSettings(), empty_table())) == 0
+
+
 def test_a_lighter_or_darker_picture_is_no_balls():
     # The camera's exposure changes with someone standing at the table, or the light through the window.
     area = empty_table()

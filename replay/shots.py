@@ -63,6 +63,8 @@ SPLIT_MOST = 4
 SPLIT_PIECE = 0.3
 MAX_CLUSTER_BALLS = 22  # a full snooker set
 MIN_CLUSTER_COVERAGE = 0.7  # only keep a partial split if most of the patch can be explained by balls
+RACK_ROWS = 5
+RACK_BALLS = RACK_ROWS * (RACK_ROWS + 1) // 2
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
@@ -271,6 +273,91 @@ def crowded_balls(
     return split_at_cores(np.pad(blob, 1), peaks)
 
 
+def round_cluster_parts(blob: np.ndarray, picture: Frame, diameter: float) -> list[np.ndarray]:
+    """Propose cuts from short round edges when the interiors of adjacent balls run together."""
+    light = cv2.cvtColor(picture, cv2.COLOR_BGR2LAB)[..., 0]
+    circles = cv2.HoughCircles(
+        light,
+        cv2.HOUGH_GRADIENT,
+        dp=1,
+        minDist=0.6 * diameter,
+        param1=55,
+        param2=max(5, round(0.42 * diameter)),
+        minRadius=max(2, round(0.35 * diameter)),
+        maxRadius=round(0.6 * diameter),
+    )
+    if circles is None:
+        return []
+    # At dp=1 the Hough centres are at the centres of unit accumulator cells.
+    x, y = circles[0, :, :2].astype(int).T
+    padded = np.pad(blob, 1)
+    depth = cv2.distanceTransform(padded, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    keep = depth[y + 1, x + 1] >= 0.22 * diameter
+    if not SPLIT_MOST < np.count_nonzero(keep) <= MAX_CLUSTER_BALLS:
+        return []
+    x, y = x[keep], y[keep]
+    radii = circles[0, keep, 2]
+    # A circle printed on a solid object can have strong internal edges. Where a proposed ball
+    # meets the outside of the cluster, the foreground outline should also follow its arc.
+    edge = padded - cv2.erode(padded, np.ones((3, 3), np.uint8))
+    edge_y, edge_x = np.nonzero(edge)
+    distances = np.hypot(edge_x[:, None] - (x + 1), edge_y[:, None] - (y + 1))
+    nearest = np.argmin(distances, axis=1)
+    follows_arc = np.abs(distances[np.arange(len(nearest)), nearest] - radii[nearest]) <= 0.11 * diameter
+    exposed = np.bincount(nearest, minlength=len(x))
+    supported = np.bincount(nearest[follows_arc], minlength=len(x))
+    if np.any((exposed >= 0.3 * diameter) & (supported < exposed / 3)):
+        return []
+    cores = np.zeros_like(depth, dtype=np.uint8)
+    cores[y + 1, x + 1] = 1
+    return split_at_cores(padded, cores)
+
+
+def triangular_rack_parts(
+    blob: np.ndarray, picture: Frame, smallest: float, largest: float, contrast: float
+) -> list[np.ndarray]:
+    """Split a compact five-row rack only when its outline and individual ball colours support the fit."""
+    _, triangle = cv2.minEnclosingTriangle(cv2.findNonZero(blob))
+    vertices = triangle.reshape(3, 2)
+    span = RACK_ROWS - 1
+    # Move the tangent triangle in by one ball radius to get the three corner centres.
+    middle = vertices.mean(axis=0)
+    a, b, c = middle + (vertices - middle) * span / (span + np.sqrt(3))
+    step, diagonal = (b - a) / span, (c - a) / span
+    transform = np.column_stack((step, (2 * diagonal - step) / np.sqrt(3)))
+    major, minor = np.linalg.svd(transform, compute_uv=False)
+    if major > 1.5 * minor or not smallest <= np.sqrt(major * minor) <= largest:
+        return []
+
+    centres = np.array([a + j * step + k * diagonal for j in range(RACK_ROWS) for k in range(RACK_ROWS - j)])
+    pixels = np.stack(np.indices(blob.shape)[::-1], axis=-1)
+    inverse = np.linalg.inv(transform)
+    distances = np.linalg.norm((pixels[..., None, :] - centres) @ inverse.T, axis=-1)
+    foreground = blob > 0
+    discs = distances <= 0.55
+    outline = discs.any(axis=-1)
+    if np.count_nonzero(outline & foreground) < 0.88 * np.count_nonzero(outline | foreground):
+        return []
+    if np.any((discs & foreground[..., None]).sum(axis=(0, 1)) < 0.75 * discs.sum(axis=(0, 1))):
+        return []
+
+    cores = (distances <= 0.3) & foreground[..., None]
+    if not cores.any(axis=(0, 1)).all():
+        return []
+    lab = cv2.cvtColor(picture, cv2.COLOR_BGR2LAB)
+    colours = np.array([np.median(lab[core], axis=0) for core in np.moveaxis(cores, -1, 0)])
+    neighbours = np.isclose(np.linalg.norm((centres[:, None] - centres) @ inverse.T, axis=-1), 1)
+    changes = np.linalg.norm(colours[:, None] - colours, axis=-1)
+    if not (neighbours & (changes >= contrast)).any(axis=1).all():
+        return []
+
+    nearest = np.argmin(distances, axis=-1)
+    return [
+        np.pad((foreground & (nearest == i) & (distances[..., i] <= 0.6)).astype(np.uint8), 1)
+        for i in range(RACK_BALLS)
+    ]
+
+
 def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
     """Which way a blob runs (a unit vector), if it is a ball's streak, else None. `pixels` (shape (k, 2), x
     and y) are the blob's, `area` how many there are and `width` a ball's width in this picture."""
@@ -436,6 +523,25 @@ def find_balls(
         ys, xs = np.nonzero(mask)
         return not table.pocket_area[y + ys, x + xs].all()
 
+    def checked_cluster_parts(
+        candidates: list[np.ndarray], scale: float, usual: float, cluster_area: int
+    ) -> list[np.ndarray]:
+        parts = []
+        covered = 0
+        for part in candidates:
+            area = int(part.sum())
+            part_width = np.sqrt(4 * area / np.pi) / scale
+            if ball_like(*cv2.boundingRect(part)[2:], area, scale) and (
+                not usual or abs(part_width / usual - 1) <= SPLIT_PIECE
+            ):
+                parts.append(part)
+                covered += area
+        if len(parts) != len(candidates) and (
+            len(candidates) <= SPLIT_MOST or covered < MIN_CLUSTER_COVERAGE * cluster_area
+        ):
+            return []
+        return parts
+
     # Each blob's pixels (a mask over its box) and box, then the balls among them.
     blobs = []
     for i in range(1, count):
@@ -484,34 +590,47 @@ def find_balls(
             arm_mask = cv2.drawContours(np.zeros_like(holes), occlusions, -1, 1, cv2.FILLED)
     balls, others = [], []
     for bx, by, mask, width, ok, parts, scale in blobs:
-        if (
-            not parts
-            and width >= max(np.sqrt(2) * smallest, 1.35 * usual)
-            and width <= np.sqrt(MAX_CLUSTER_BALLS) * (usual * (1 + SPLIT_PIECE) if usual else largest)
-        ):
+        part_size = usual
+        if not parts:
             bh, bw = mask.shape
             region = np.s_[by : by + bh, bx : bx + bw]
-            candidates = crowded_balls(mask, raw[region], small[region], smallest * scale, usual * scale)
-            covered = 0
-            for part in candidates:
-                area = int(part.sum())
-                part_width = np.sqrt(4 * area / np.pi) / scale
-                if ball_like(*cv2.boundingRect(part)[2:], area, scale) and (
-                    not usual or abs(part_width / usual - 1) <= SPLIT_PIECE
-                ):
-                    parts.append(part)
-                    covered += area
-            if len(parts) != len(candidates) and (
-                len(candidates) <= SPLIT_MOST or covered < MIN_CLUSTER_COVERAGE * mask.sum()
+            cluster_area = int(mask.sum())
+            cluster = (
+                max(np.sqrt(2) * smallest, 1.35 * usual)
+                <= width
+                <= np.sqrt(MAX_CLUSTER_BALLS) * (usual * (1 + SPLIT_PIECE) if usual else largest)
+            )
+            if cluster:
+                candidates = crowded_balls(mask, raw[region], small[region], smallest * scale, usual * scale)
+                parts = checked_cluster_parts(candidates, scale, usual, cluster_area)
+            compact = table.empty_lab is not None and max(bh, bw) <= s.aspect * min(bh, bw)
+            if (
+                compact
+                and len(parts) < RACK_BALLS
+                and np.sqrt(RACK_BALLS / 2) * smallest <= width <= np.sqrt(RACK_BALLS) * largest
             ):
-                parts = []
+                # The rack supplies its own ball spacing. A separate detection can have a different size.
+                candidates = triangular_rack_parts(
+                    mask, small[region], smallest * scale, largest * scale, s.differ
+                )
+                rack = checked_cluster_parts(candidates, scale, 0.0, cluster_area)
+                if len(rack) > len(parts):
+                    parts = rack
+                    part_size = 0.0
+            # Use the geometric middle of the allowed size range if all the balls are in clusters.
+            expected_ball = usual or np.sqrt(smallest * largest)
+            if cluster and not parts and compact and width >= np.sqrt(SPLIT_MOST + 1) * expected_ball:
+                candidates = round_cluster_parts(mask, small[region], expected_ball * scale)
+                parts = checked_cluster_parts(candidates, scale, expected_ball, cluster_area)
         if parts:
             kept_parts = []
             for part in parts:
                 part_width = np.sqrt(4 * int(part.sum()) / np.pi) / scale
                 if pocket_size_ok(bx - 1, by - 1, part, part_width):
                     kept_parts.append((part, part_width))
-            if not usual or all(abs(part_width / usual - 1) <= SPLIT_PIECE for _, part_width in kept_parts):
+            if not part_size or all(
+                abs(part_width / part_size - 1) <= SPLIT_PIECE for _, part_width in kept_parts
+            ):
                 balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
                 continue
         if ok:
