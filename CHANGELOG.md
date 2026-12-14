@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Keep a visible ball detected when a cue connects its outline to a reaching hand (#52).
 - Reduce false replays from racking, hand-placed balls that keep rolling, and small detection shifts near a resting ball (#52).
 - Saved shots open faster in the replay player.
 - Quickly restarting a replay triggers the fade and, when sound is enabled, the rewind effect again.

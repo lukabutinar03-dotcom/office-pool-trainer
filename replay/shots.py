@@ -330,16 +330,22 @@ def along_cue(foreground: np.ndarray, centres: np.ndarray, widths: np.ndarray, s
     return cue
 
 
-def reaching_arms(foreground: np.ndarray, table: TableArea, smallest: float) -> list[np.ndarray]:
+def hand_opening(smallest: float) -> np.ndarray:
+    """The narrowest opening that removes a cue shaft from a reaching hand."""
+    breadth = 2 * max(1, round(smallest / 2)) + 1
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (breadth, breadth))
+
+
+def reaching_arms(
+    foreground: np.ndarray, table: TableArea, opening: np.ndarray, smallest: float
+) -> list[np.ndarray]:
     """Find foreground shapes with substantial areas over the cloth and beyond a cushion."""
     mask = cv2.bitwise_and(foreground, table.hand_search)
     closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     # A thin cue can meet the area checks along its length. Find the broad parts first,
     # then recover nearby fingers without extending the outline along an entire shaft.
-    breadth = 2 * max(1, round(smallest / 2)) + 1
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (breadth, breadth))
-    broad = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel)
-    reach = 2 * breadth - 1
+    broad = cv2.morphologyEx(closed, cv2.MORPH_OPEN, opening)
+    reach = 2 * opening.shape[0] - 1
     finger_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))
     hand_mask = cv2.bitwise_and(closed, cv2.dilate(broad, finger_kernel))
     count, labels, stats, _ = cv2.connectedComponentsWithStats(hand_mask)
@@ -469,6 +475,13 @@ def find_balls(
     single = [width for _, _, _, width, ok, parts, _ in blobs if ok and not parts]
     fallback = ball_width if local_scale is None else 0.0
     usual = float(np.median(single)) if single else fallback
+    occlusions = []
+    arm_mask = None
+    if foreground is not None and blobs:
+        opening = hand_opening(smallest)
+        occlusions = reaching_arms(foreground, table, opening, smallest)
+        if occlusions:
+            arm_mask = cv2.drawContours(np.zeros_like(holes), occlusions, -1, 1, cv2.FILLED)
     balls, others = [], []
     for bx, by, mask, width, ok, parts, scale in blobs:
         if (
@@ -503,7 +516,27 @@ def find_balls(
                 continue
         if ok:
             balls.append((bx, by, mask))
-        elif max(mask.shape) <= STREAK_LONGEST * largest * scale:
+            continue
+        before_recovery = len(balls)
+        if arm_mask is not None and width > largest:
+            # A cue or a finger can bridge a visible ball to a large hand blob. Remove thin
+            # connections and validate each isolated part instead of splitting the hand into balls.
+            bh, bw = mask.shape
+            if np.any(arm_mask[by : by + bh, bx : bx + bw] & mask):
+                separated = cv2.morphologyEx(
+                    mask, cv2.MORPH_OPEN, opening, borderType=cv2.BORDER_CONSTANT, borderValue=0
+                )
+                count, pieces, stats, piece_centres = cv2.connectedComponentsWithStats(separated)
+                for i in range(1, count):
+                    x, y = np.rint(piece_centres[i]).astype(int) + [bx, by]
+                    px, py, pw, ph, area = stats[i]
+                    piece_width = np.sqrt(4 * area / np.pi) / scale
+                    if near_edge[y, x] or (usual and abs(piece_width / usual - 1) > SPLIT_PIECE):
+                        continue
+                    part = (pieces[py : py + ph, px : px + pw] == i).astype(np.uint8)
+                    if ball_like(pw, ph, area, scale) and pocket_size_ok(bx + px, by + py, part, piece_width):
+                        balls.append((bx + px, by + py, part))
+        if len(balls) == before_recovery and max(mask.shape) <= STREAK_LONGEST * largest * scale:
             others.append((bx, by, mask))  # maybe a ball's streak
     centres, widths, white = [], [], []
     for bx, by, mask in balls:
@@ -524,7 +557,6 @@ def find_balls(
         keep = ~along_cue(foreground, centres, widths, smallest)
         centres, widths, white = centres[keep], widths[keep], white[keep]
     usual = float(np.median(widths)) if len(widths) else 0.0
-    occlusions = reaching_arms(foreground, table, smallest) if foreground is not None and usual else []
     near_occlusion = frozenset(
         i
         for i, centre in enumerate(centres)
