@@ -295,13 +295,26 @@ def round_cluster_parts(blob: np.ndarray, picture: Frame, diameter: float) -> li
     keep = depth[y + 1, x + 1] >= 0.22 * diameter
     if not SPLIT_MOST < np.count_nonzero(keep) <= MAX_CLUSTER_BALLS:
         return []
+    x, y = x[keep], y[keep]
+    radii = circles[0, keep, 2]
+    # A circle printed on a solid object can have strong internal edges. Where a proposed ball
+    # meets the outside of the cluster, the foreground outline should also follow its arc.
+    edge = padded - cv2.erode(padded, np.ones((3, 3), np.uint8))
+    edge_y, edge_x = np.nonzero(edge)
+    distances = np.hypot(edge_x[:, None] - (x + 1), edge_y[:, None] - (y + 1))
+    nearest = np.argmin(distances, axis=1)
+    follows_arc = np.abs(distances[np.arange(len(nearest)), nearest] - radii[nearest]) <= 0.11 * diameter
+    exposed = np.bincount(nearest, minlength=len(x))
+    supported = np.bincount(nearest[follows_arc], minlength=len(x))
+    if np.any((exposed >= 0.3 * diameter) & (supported < exposed / 3)):
+        return []
     cores = np.zeros_like(depth, dtype=np.uint8)
-    cores[y[keep] + 1, x[keep] + 1] = 1
+    cores[y + 1, x + 1] = 1
     return split_at_cores(padded, cores)
 
 
 def triangular_rack_parts(
-    blob: np.ndarray, picture: Frame, diameter: float, contrast: float
+    blob: np.ndarray, picture: Frame, smallest: float, largest: float, contrast: float
 ) -> list[np.ndarray]:
     """Split a compact five-row rack only when its outline and individual ball colours support the fit."""
     _, triangle = cv2.minEnclosingTriangle(cv2.findNonZero(blob))
@@ -313,7 +326,7 @@ def triangular_rack_parts(
     step, diagonal = (b - a) / span, (c - a) / span
     transform = np.column_stack((step, (2 * diagonal - step) / np.sqrt(3)))
     major, minor = np.linalg.svd(transform, compute_uv=False)
-    if minor <= 0 or major > 1.5 * minor or abs(np.sqrt(major * minor) / diameter - 1) > SPLIT_PIECE:
+    if major > 1.5 * minor or not smallest <= np.sqrt(major * minor) <= largest:
         return []
 
     centres = np.array([a + j * step + k * diagonal for j in range(RACK_ROWS) for k in range(RACK_ROWS - j)])
@@ -577,25 +590,36 @@ def find_balls(
             arm_mask = cv2.drawContours(np.zeros_like(holes), occlusions, -1, 1, cv2.FILLED)
     balls, others = [], []
     for bx, by, mask, width, ok, parts, scale in blobs:
-        if (
-            not parts
-            and width >= max(np.sqrt(2) * smallest, 1.35 * usual)
-            and width <= np.sqrt(MAX_CLUSTER_BALLS) * (usual * (1 + SPLIT_PIECE) if usual else largest)
-        ):
+        part_size = usual
+        if not parts:
             bh, bw = mask.shape
             region = np.s_[by : by + bh, bx : bx + bw]
             cluster_area = int(mask.sum())
-            candidates = crowded_balls(mask, raw[region], small[region], smallest * scale, usual * scale)
-            parts = checked_cluster_parts(candidates, scale, usual, cluster_area)
-            # Use the geometric middle of the allowed size range if all the balls are in clusters.
-            expected_ball = usual or np.sqrt(smallest * largest)
+            cluster = (
+                max(np.sqrt(2) * smallest, 1.35 * usual)
+                <= width
+                <= np.sqrt(MAX_CLUSTER_BALLS) * (usual * (1 + SPLIT_PIECE) if usual else largest)
+            )
+            if cluster:
+                candidates = crowded_balls(mask, raw[region], small[region], smallest * scale, usual * scale)
+                parts = checked_cluster_parts(candidates, scale, usual, cluster_area)
             compact = table.empty_lab is not None and max(bh, bw) <= s.aspect * min(bh, bw)
-            if compact and len(parts) < RACK_BALLS and width >= np.sqrt(RACK_BALLS / 2) * expected_ball:
-                candidates = triangular_rack_parts(mask, small[region], expected_ball * scale, s.differ)
-                rack = checked_cluster_parts(candidates, scale, expected_ball, cluster_area)
+            if (
+                compact
+                and len(parts) < RACK_BALLS
+                and np.sqrt(RACK_BALLS / 2) * smallest <= width <= np.sqrt(RACK_BALLS) * largest
+            ):
+                # The rack supplies its own ball spacing. A separate detection can have a different size.
+                candidates = triangular_rack_parts(
+                    mask, small[region], smallest * scale, largest * scale, s.differ
+                )
+                rack = checked_cluster_parts(candidates, scale, 0.0, cluster_area)
                 if len(rack) > len(parts):
                     parts = rack
-            if not parts and compact and width >= np.sqrt(SPLIT_MOST + 1) * expected_ball:
+                    part_size = 0.0
+            # Use the geometric middle of the allowed size range if all the balls are in clusters.
+            expected_ball = usual or np.sqrt(smallest * largest)
+            if cluster and not parts and compact and width >= np.sqrt(SPLIT_MOST + 1) * expected_ball:
                 candidates = round_cluster_parts(mask, small[region], expected_ball * scale)
                 parts = checked_cluster_parts(candidates, scale, expected_ball, cluster_area)
         if parts:
@@ -604,7 +628,9 @@ def find_balls(
                 part_width = np.sqrt(4 * int(part.sum()) / np.pi) / scale
                 if pocket_size_ok(bx - 1, by - 1, part, part_width):
                     kept_parts.append((part, part_width))
-            if not usual or all(abs(part_width / usual - 1) <= SPLIT_PIECE for _, part_width in kept_parts):
+            if not part_size or all(
+                abs(part_width / part_size - 1) <= SPLIT_PIECE for _, part_width in kept_parts
+            ):
                 balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
                 continue
         if ok:

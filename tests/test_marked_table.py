@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from compare_detection import learn_full, read_image, score
@@ -24,7 +25,11 @@ def test_marked_table_positions(calibrated_table, name):
     assert not errors["missed"] and not errors["phantom"], errors
 
 
-def test_a_tight_rack_from_the_table_camera_is_found_without_a_separate_ball():
+@pytest.mark.parametrize(
+    ("previous_width", "separate_radius"),
+    [(0.0, 0), (8.0, 0), (16.0, 0), (0.0, 4), (0.0, 8)],
+)
+def test_a_tight_rack_from_the_table_camera_is_found(previous_width, separate_radius):
     # These crops show the same patch of cloth with a rack and with the table empty.
     # Reuse the surrounding cloth and rails from the ordinary marked-frame calibration.
     rack = FRAMES.parent / "rack"
@@ -38,8 +43,9 @@ def test_a_tight_rack_from_the_table_camera_is_found_without_a_separate_ball():
     table = learn_full(references, ShotSettings())
     frame = references[0].copy()
     frame[region] = read_image(rack / "ready.png")
-
-    balls = find_balls(frame, ShotSettings(), table)
+    if separate_radius:
+        cv2.circle(frame, (200, 145), separate_radius, (255, 255, 255), -1)
+    balls = find_balls(frame, ShotSettings(), table, previous_width)
 
     centres = [
         (354, 137),
@@ -58,6 +64,8 @@ def test_a_tight_rack_from_the_table_camera_is_found_without_a_separate_ball():
         (390, 149),
         (388, 157),
     ]
+    if separate_radius:
+        centres.append((200, 145))
     expected = [(x, y, None) for x, y in centres]
     errors = score(expected, balls.centres, [None] * len(balls), radius=4)
     assert not errors["missed"] and not errors["phantom"], errors
