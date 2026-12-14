@@ -160,11 +160,10 @@ function shape(tag, attrs, ...children) {
   return node;
 }
 
-// Balls are drawn bigger than they are, so their numbers and stripes can be read across the room. A set
-// without numbers (snooker) is told by colour alone, so its balls are drawn smaller, which also leaves more
-// room for a clump of reds.
-const BALL_SCALE = { numbered: 2.5, plain: 1.6 }; // times the real size
-const BALL_LEAST = { numbered: 0.05, plain: 0.032 }; // of the table's length: the smallest ball drawn
+// Numbered balls get more room for their labels and stripes. Snooker balls are identified by colour,
+// so they can be drawn closer to their measured size.
+const BALL_SCALE = { numbered: 1.65, plain: 1.2 }; // times the measured width
+const BALL_LEAST = { numbered: 0.033, plain: 0.024 }; // minimum diameter as a share of the table's length
 
 // Moves the balls' drawn centres apart until no two overlap (balls drawn bigger than they are would cover
 // their neighbours in a rack), and keeps them on the cloth. A few rounds of pushing each pair apart.

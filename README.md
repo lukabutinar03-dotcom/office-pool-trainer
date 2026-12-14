@@ -204,9 +204,9 @@ survives restarts. When a new replay is saved beyond the 100-replay limit, the o
 **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
 The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
-takes it for: big enough to read, with the pool balls' numbers and stripes. The balls of the set it did not
-find wait in a tray under the table, and a ball it can't tell gets a "?". Set the balls up and compare: a ball
-in the tray is one the app does not see, so it can't tell when that ball moves (see
+takes it for. Pool balls are drawn slightly larger than snooker balls to leave room for their numbers and
+stripes. Missing balls wait in a tray under the table, and unidentified balls get a "?". Set the balls up
+and compare: a ball in the tray is one the app does not see, so it can't tell when that ball moves (see
 [docs/shot-detection.md](docs/shot-detection.md) for what to tune). Once calibration is loaded, the virtual
 playing surface is rectangular so the rails meet the pockets. While the app is still learning the table,
 the outline follows the cloth seen by the camera. The game is the one being played or set
