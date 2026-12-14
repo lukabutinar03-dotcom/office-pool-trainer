@@ -16,15 +16,15 @@ We build it in stages, so the first useful part works early and the clever parts
    again about 10 seconds later, without touching anything. A phone on a small tripod at the end of the
    table films the stroke itself. Running at the table, and since grown into stage 2's web screen, which
    replays each shot by itself (see [Running the replay](#running-the-replay)).
-2. **Games, score and a leaderboard.** The screen beside the table becomes the app, and a phone is its
-   remote. Start a game, pick the players, and keep the score and the fouls with a tap. The screen replays
-   every shot by itself, and a leaderboard shows wins, ball difference and fouls. After that, a library of
-   drills (straight-in shots, stop, follow and draw, running a line of balls, leaving the cue ball in a
-   target zone), with one tap per attempt. The plan:
+2. **Games, scoring and tracked replays.** The screen beside the table becomes the app, and a phone is
+   its remote. Start a game, pick the players, and keep the score and fouls with a tap. The app tracks the
+   balls in the overhead camera feed to detect shots and draw their paths on automatic replays. A
+   leaderboard will show wins, ball difference and fouls. See
    [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md).
-3. **Ball tracking.** The app finds the balls on the overhead image, draws the cue ball's path on the
-   replay and scores position drills automatically (for example, "stopped 14 cm from the target"). Over
-   time: potting percentage by shot distance, per player.
+3. **Automatic drill scoring and shot stats.** Practise straight-in shots, stop, follow and draw, running
+   a line of balls, and leaving the cue ball in a target zone. The app will use ball tracking to score
+   position drills automatically by measuring how far the cue ball stops from the target. Over time, it
+   will show each player's potting percentage by shot distance.
 4. **Projector overlay (maybe later).** Drawing aim lines and target zones directly onto the cloth. On
    hold for now: the table lamp is in the way and daylight from the windows would wash it out.
 
@@ -58,7 +58,9 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
   [docs/deployment.md](docs/deployment.md#phones-on-the-office-wi-fi))
 - [x] Second version, step 3: the phone remote, players and games
 - [x] Second version, step 4: the score, fouls and turns
-- [ ] Then the leaderboard with ratings, and daily backups (drills after that)
+- [x] Second version: ball tracking and trails on replays
+- [ ] Second version: leaderboard with ratings and daily backups
+- [ ] Third version: automatic drill scoring and shot stats
 
 ## How you can help
 Get involved. Bring ideas for drills, features and what the screen should show, test the early versions
