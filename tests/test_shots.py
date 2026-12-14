@@ -155,6 +155,28 @@ def locked(settings: ShotSettings | None = None) -> TableLock:
     return lock
 
 
+@pytest.mark.parametrize("with_cue_ball", [False, True])
+def test_cue_bridge_to_a_reaching_hand_keeps_the_visible_ball(with_cue_ball):
+    settings = ShotSettings()
+    area = locked(settings).area
+    expected = [(150, 120, RED), (350, 250, BLUE)]
+    if with_cue_ball:
+        expected.append((370, 100, WHITE))
+    frame = table(expected)
+    cv2.rectangle(frame, (390, 87), (519, 113), SKIN, -1)
+    cv2.line(frame, (375, 100), (519, 100), CUE, 3)
+
+    balls = find_balls(frame, settings, area)
+    np.testing.assert_allclose(
+        sorted(map(tuple, balls.centres)), sorted((x, y) for x, y, _ in expected), atol=1
+    )
+    nearby = balls.centres[sorted(balls.near_occlusion)]
+    if with_cue_ball:
+        np.testing.assert_allclose(nearby, [[370, 100]], atol=1)
+    else:
+        assert not len(nearby)
+
+
 def test_on_the_locked_table_pockets_are_not_balls_and_a_ball_against_the_cushion_is():
     area = locked().area
     assert len(find_balls(table(), ShotSettings(), area)) == 0
