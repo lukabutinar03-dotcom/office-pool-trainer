@@ -105,8 +105,9 @@ intended ball and pocket and where the called ball went in if pocketed. Select *
 shooter called safety. After a dry break, say whether four object balls reached a rail.
 The app shows who shoots next, the balls remaining, and any break choice or ball-in-hand restriction.
 Use *Undo last shot* or *Undo last action* to make a correction, and *Save result* once the rack is decided.
-When the camera detects a shot, select it under *Attach detected replay* and tap *Review detection* to play it
-on the table screen. Confirm the result to keep the replay in *Shot history*. Manual entry works without a camera.
+Use the numbered buttons to select pocketed balls, *Scratch* to mark a scratch, or *Confirm miss* for a miss.
+*Shot details* holds called shots, safeties, and other fouls. The controls work without a camera and stay
+available during play. When the camera detects a shot, *Replay last shot* is available on the rack screen.
 [WPA Rules of Play, 21 October 2026](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=18)
 
 **Casual scoring.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
@@ -122,8 +123,9 @@ right and starts a fresh run for the player taking over (see
 contact, any pocketed or jumped balls, and any foul. The remote shows the lowest ball still on the
 table, ball in hand, when to spot the 9, and the push-out and two-foul warning options. A legal 9
 or a warned third consecutive foul decides the rack. Review the ruling, then tap *Save rack result*.
-Use *Undo last shot* to correct a result before saving. To review a camera detection, attach its replay
-when confirming the shot and open it from *Shot history*. Manual entry works without a camera.
+Use *Legal dry break* or *Legal miss* to record a shot with legal first contact and enough rail contact.
+Tap *Scratch* to mark a scratch, then confirm the shot with any balls pocketed. Use *Undo last shot*
+to correct a result. *Camera replay* holds the optional replay controls. Manual entry works without a camera.
 The rack uses the [October 2026 WPA rules](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=22),
 with the standard four-rail requirement on a dry break. *9-ball* uses casual scoring.
 

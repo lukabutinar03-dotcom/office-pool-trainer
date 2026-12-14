@@ -511,13 +511,6 @@ class Table:
                 detail = rack.shot(c)
             except ValueError as error:
                 raise Refused(str(error)) from None
-            replay = c.get("replay")
-            if replay is not None:
-                if not isinstance(replay, str) or replay not in rack.replay_candidates(
-                    self._store.shot_replays(game.id)
-                ):
-                    raise Refused("Choose an unused detection from this rack.")
-                detail["replay"] = replay
             event = "shot"
         elif action == "rack_choice":
             choice = c.get("choice")

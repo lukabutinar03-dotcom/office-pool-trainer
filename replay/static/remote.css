@@ -267,6 +267,12 @@ button.foul { border-color: var(--line); background: var(--panel); color: var(--
 .rack-status p, .rack-history p { margin: 0; }
 .rack-status .rulebook { color: var(--muted); font-size: 13px; }
 .shot-form h2 { margin: 0; }
+.shot-form-fields { display: grid; gap: 10px; margin-top: 10px; }
+.shot-form .shot-rule { margin: 0; }
+.shot-form button[aria-pressed="true"]:not(.chips button) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
 .shot-field { display: grid; gap: 4px; }
 .shot-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .shot-form legend { margin-bottom: 4px; }

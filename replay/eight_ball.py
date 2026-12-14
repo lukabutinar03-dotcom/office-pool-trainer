@@ -27,7 +27,6 @@ class Rack:
     run: int = 0
     last: RackEvent | None = None
     revision: str = "0:0"
-    history: list[RackEvent] = field(default_factory=list)
 
     def targets(self) -> set[int]:
         """Balls the current shooter may call, including the open-table exception for a cleared group."""
@@ -40,15 +39,10 @@ class Rack:
             targets |= {8}
         return targets
 
-    def replay_candidates(self, detections: dict[str, float]) -> list[str]:
-        """Offer detections from this rack in capture order, after the last attached replay."""
-        latest = next((e.detail["replay"] for e in reversed(self.history) if e.detail.get("replay")), None)
-        keys = [key for key, start in detections.items() if start >= self.started_at]
-        if latest is None:
-            return keys
-        return keys[keys.index(latest) + 1 :] if latest in keys else []
-
     def view(self, detections: dict[str, float]) -> dict:
+        latest_replay = next(
+            (key for key in reversed(detections) if detections[key] >= self.started_at), None
+        )
         last = self.last
         return {
             "breaking": self.breaking,
@@ -64,8 +58,7 @@ class Rack:
             ],
             "pockets": POCKETS,
             "revision": self.revision,
-            "candidates": self.replay_candidates(detections),
-            "history": [{"id": event.id, "player": event.player, **event.detail} for event in self.history],
+            "latest_replay": latest_replay,
             "can_undo": last is not None,
             "last_event": None
             if last is None
@@ -145,7 +138,6 @@ def play(game: Game, events: list[RackEvent]) -> Rack:
             continue
         if event.action == "shot":
             _play_shot(game, rack, event.detail)
-            rack.history.append(event)
         elif event.action == "stalemate":
             rack = new_rack(game, rack.original_breaker, event.detail.get("started_at", rack.started_at))
         else:

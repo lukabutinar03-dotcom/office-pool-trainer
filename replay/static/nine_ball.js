@@ -54,27 +54,37 @@ const NineBallRemote = (() => {
     if (rackDraft?.game !== game.id || rackDraft.revision !== r.revision) {
       rackDraft = {
         game: game.id, revision: r.revision, first: "", rails: "", foul: "",
-        pocketed: new Set(), off_table: new Set(), replay: null, offTableOpen: false,
+        pocketed: new Set(), off_table: new Set(), replay: null, offTableOpen: false, replayOpen: false,
       };
     }
     const draft = rackDraft;
     const isBreak = !game.score.shots;
     const form = el("section", { className: "shot-form", "aria-label": "Shot result" });
     form.append(el("h2", { textContent: r.push_declared ? "Record push-out" : "Record shot" }));
+    const scratch = button("Scratch", () => { draft.foul = draft.foul === "cue_ball" ? "" : "cue_ball"; render(); },
+      { key: "rack-scratch" });
+    scratch.setAttribute("aria-pressed", String(draft.foul === "cue_ball"));
+    const quickActions = el("div", { className: "row" }, scratch);
+    if (!r.push_declared && !draft.pocketed.size && !draft.off_table.size
+        && !draft.first && !draft.foul && !draft.rails) {
+      quickActions.append(button(isBreak ? "Legal dry break" : "Legal miss", () => rackCommand(game, "shot", {
+        first: r.target, rails: isBreak ? 4 : 1, pocketed: [], off_table: [], replay: draft.replay,
+      }), { key: "rack-legal-miss" }));
+    }
+    form.append(rackBallPicker("Pocketed balls", r.remaining, draft.pocketed, draft.off_table), quickActions);
     if (!r.push_declared) {
       form.append(rackSelect("First contact", [
         ["", "Choose a ball"], ["none", "No contact"],
         ...r.remaining.map((n) => [String(n), String(n)]),
       ], draft.first, (value) => { draft.first = value; }, "rack-first"));
     }
-    form.append(rackBallPicker("Pocketed balls", r.remaining, draft.pocketed, draft.off_table));
 
     const fouls = NINE_BALL_FOULS.filter(([key]) =>
       (isBreak || key !== "placement") && (!r.push_declared || !["wrong_ball", "no_rail"].includes(key)));
     form.append(rackSelect("Called foul", [["", "None"], ...fouls], draft.foul,
       (value) => { draft.foul = value; }, "rack-foul"));
     const offTable = el("details", { open: draft.offTableOpen },
-      el("summary", { textContent: "Object balls driven off the table" }),
+      el("summary", { textContent: "Object balls driven off the table", "data-focus-key": "rack-off-table" }),
       rackBallPicker("Off table", r.remaining, draft.off_table, draft.pocketed));
     offTable.addEventListener("toggle", () => { draft.offTableOpen = offTable.open; });
     form.append(offTable);
@@ -91,12 +101,17 @@ const NineBallRemote = (() => {
       ));
     }
     if (r.candidates.length) {
-      form.append(rackSelect("Attach detected replay", [
-        ["", "No replay attached"],
-        ...r.candidates.map((key, index) => [key, `Detection ${index + 1}`]),
-      ], draft.replay || "", (value) => { draft.replay = value || null; }, "rack-replay"));
-      form.append(button("Review detection", () => rackReplay(game, draft.replay || r.candidates[0]),
-        { cls: "quiet", key: "rack-review" }));
+      const footage = el("details", { open: draft.replayOpen },
+        el("summary", { textContent: "Camera replay", "data-focus-key": "rack-replay-details" }),
+        el("div", { className: "shot-form-fields" },
+          rackSelect("Attach detected replay", [
+            ["", "No replay attached"],
+            ...r.candidates.map((key, index) => [key, `Detection ${index + 1}`]),
+          ], draft.replay || "", (value) => { draft.replay = value || null; }, "rack-replay"),
+          button("Review detection", () => rackReplay(game, draft.replay || r.candidates.at(-1)),
+            { cls: "quiet", key: "rack-review" })));
+      footage.addEventListener("toggle", () => { draft.replayOpen = footage.open; });
+      form.append(footage);
     }
     const hasContact = r.push_declared || draft.first !== "" || draft.foul || draft.off_table.size;
     const ready = hasContact && (!railRequired || draft.rails !== "");
@@ -122,7 +137,7 @@ const NineBallRemote = (() => {
       first: result.first === null ? "none" : String(result.first),
       pocketed: new Set(result.pocketed), off_table: new Set(result.off_table),
       rails: String(result.rails), foul: result.foul || "", replay: result.replay,
-      offTableOpen: result.off_table.length > 0,
+      offTableOpen: result.off_table.length > 0, replayOpen: Boolean(result.replay),
     };
     render();
   }

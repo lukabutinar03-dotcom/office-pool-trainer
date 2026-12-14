@@ -338,50 +338,37 @@ def test_wpa_restart_retry_undo_and_delayed_phone_commands(table, store, clock, 
     assert not rack_action(table, game=game_id, potted=[2])["ok"]
 
 
-def test_wpa_eight_ball_reviews_the_selected_detection_and_restores_it_on_undo(store, clock):
+def test_wpa_eight_ball_live_detection_does_not_score_and_replays_the_selected_key(store, clock):
     shots = ShotReplay(clock=clock, trails=False)
     review = Mock(wraps=shots.replay_by_key)
     shots.replay_by_key = review
     table = Table(store, shots, clock=clock)
     ana, bor = start(table, "Ana", "Bor", kind="8-ball", rulebook=WPA_EDITION)
     started = clock.now
+    assert rack_score(table)["rack"]["latest_replay"] is None
     clock.now += 3
     first = shots.add(Shot(started + 1, started + 2), now=clock.now)
+    shown = rack_score(table)
+    assert shown["rack"]["latest_replay"] == first.key
     clock.now += 2
     second = shots.add(Shot(started + 3, started + 4), now=clock.now)
-    assert rack_score(table)["rack"]["candidates"] == [first.key, second.key]
+    current = rack_score(table)
+    assert current["rack"]["latest_replay"] == second.key
+    assert current["rack"]["revision"] == shown["rack"]["revision"]
+    assert current["shots"] == 0 and current["turn"] == ana
 
-    payload = {"command_id": "eight-replay-shot", "potted": [1, 15], "foul": "cue_ball", "replay": first.key}
-    ok(rack_action(table, **payload))
-    assert rack_action(table, **payload)["repeat"]
-    score = rack_score(table)
-    assert score["turn"] == bor
-    assert score["shots"] == 1
-    assert score["rack"]["candidates"] == [second.key]
-    [result] = score["rack"]["history"]
-    assert (result["player"], result["potted"], result["foul"], result["replay"]) == (
-        ana,
-        [1, 15],
-        "cue_ball",
-        first.key,
-    )
-
-    # The newer clip must not stand in for the selected clip when older footage is unavailable.
+    # A phone still showing the older clip must never replay the newer one instead.
     assert not send(table, "rack_replay", replay=first.key)["ok"]
     review.assert_called_once_with(first.key)
     ok(send(table, "rack_replay", replay=second.key))
     assert shots.frame_time(clock.now) == second.start
 
-    ok(rack_action(table, "rack_choice", choice="head_string"))
-    assert not rack_action(table, replay=first.key)["ok"]
-    ok(rack_action(table, "rack_undo"))
-    ok(rack_action(table, "rack_undo"))
+    ok(rack_action(table, potted=[1, 15], foul="cue_ball"))
     score = rack_score(table)
-    assert score["turn"] == ana
-    assert score["rack"]["history"] == []
-    assert score["rack"]["candidates"] == [first.key, second.key]
-    assert 1 in score["rack"]["remaining"]
-    ok(rack_action(table, potted=[1], replay=first.key))
+    assert score["turn"] == bor and score["shots"] == 1
+    assert score["rack"]["last_event"]["potted"] == [1, 15]
+    ok(rack_action(table, "rack_undo"))
+    assert rack_score(table)["shots"] == 0 and rack_score(table)["turn"] == ana
 
 
 def test_wpa_eight_ball_rerack_excludes_detections_from_the_previous_break(store, clock):
@@ -391,22 +378,20 @@ def test_wpa_eight_ball_rerack_excludes_detections_from_the_previous_break(store
     started = clock.now
     clock.now += 3
     old_break = shots.add(Shot(started + 1, started + 2), now=clock.now)
-    ok(rack_action(table, potted=[8], replay=old_break.key))
+    ok(rack_action(table, potted=[8]))
     stale_revision = rack_score(table)["rack"]["revision"]
     ok(rack_action(table, "rack_choice", choice="rebreak"))
     clock.now += 3
     crossing = shots.add(Shot(started + 2, started + 5), now=clock.now)
+    assert rack_score(table)["rack"]["latest_replay"] is None
     new_break = shots.add(Shot(started + 4, started + 5), now=clock.now)
     table = Table(store, shots, clock=clock)
 
-    rack = rack_score(table)["rack"]
-    assert rack["history"] == []
-    assert rack["candidates"] == [new_break.key]
+    assert rack_score(table)["rack"]["latest_replay"] == new_break.key
     assert rack_action(table, revision=stale_revision, potted=[1])["conflict"]
     for clip in (old_break, crossing):
-        assert not rack_action(table, potted=[1], replay=clip.key)["ok"]
         assert not send(table, "rack_replay", replay=clip.key)["ok"]
-    ok(rack_action(table, potted=[1], replay=new_break.key))
+    ok(rack_action(table, potted=[1]))
 
 
 def test_wpa_tournament_advances_using_the_rack_winner(table):
