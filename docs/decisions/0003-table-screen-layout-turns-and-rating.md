@@ -2,6 +2,11 @@
 Status: accepted
 Date: 2026-12-03
 
+**Implementation status.** The app shows today's tally, scores and the current turn. The results panel
+shows the score, fouls, duration and head-to-head counts. The leaderboard, Elo ratings and game-over
+shot stats below are proposals. Automatic replays run at normal speed, and the saved replay player has
+slow motion. See the [README](../../README.md#the-phone-remote) for current game and tournament controls.
+
 ## Context
 0002 (*Stage 2: the table screen as a web app, with phones as remotes*) decides how stage 2 is built. It leaves
 open what the screen looks like during a game, and it ranks the leaderboard by win rate with the period still to
@@ -56,8 +61,9 @@ What shapes the answers:
    - The player who breaks is chosen at *Start game* (and by *Rematch*, see point 5).
    - Every detected shot (0002 point 6) belongs to the player at the table when it starts. Its taps are the ones
      made until the next shot starts.
-   - When the next shot starts, the turn stays if the previous shot got a *Potted* and no *Foul*, and passes to
-     the opponent otherwise.
+   - As soon as a shot is detected, the app works out the next turn. The shooter keeps the table with a
+     *Potted* and no *Foul*. Otherwise the opponent takes over. A tap can update the result of that shot
+     until the next shot starts.
    - *Swap turn* on the remote fixes a missed or extra detection. Like every command, it carries a command id and
      a state version (0002 point 4).
 
@@ -95,7 +101,8 @@ What shapes the answers:
    | 200 | 76% | +5 | +15 |
    | 400 | 91% | +2 | +18 |
 
-   The loser loses what the winner gains. A handicap suggestion can later use the same expected score.
+   In this table both players have the same K, so the loser loses what the winner gains. A handicap
+   suggestion can later use the same expected score.
 8. **Sound is off by default.** A switch on the remote turns on a short chime when a replay starts. The double hit
    alarm (#18) would use the same speaker.
 

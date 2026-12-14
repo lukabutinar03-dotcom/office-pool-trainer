@@ -10,9 +10,8 @@ plugged straight into the PC, with OpenCV's default Windows backend (Media Found
 | 1280x720 at 60 fps | 1280x720 at 60 fps | **Cropped**: a zoomed-in window of the sensor, the edges of the view are lost |
 | 1280x720 at 30 fps | 1280x720 at **9 fps** | Falls back to a slow uncompressed mode |
 
-So the app asks for **1080p at 30 fps** by default. We chose a 180° lens because a narrower view came up
-short of the table edges, and the 60 fps mode throws that width away again. Try 720p at 60 only if the table
-still fits in it once the camera hangs from the lamp.
+The installed camera uses **1080p at 30 fps**, the app default. The 180° lens covers the table at the
+mounted height. The 720p mode at 60 fps crops out part of that view.
 
 The app logs what it really gets a few seconds after connecting, for example
 `table: 1920x1080 at 30.4 fps`. If the replay looks choppy, check that line first.
@@ -46,8 +45,11 @@ restore the previous mode. White balance requires a colour-temperature control.
 
 To find the values, start with the room lit as usual and the lamp on. Try exposures from `-5` to `-8` until the
 cloth is evenly lit with no white patches on the balls, then a white balance that makes the cue ball look white,
-and only then add gain if the picture is too dark. Pass them to the app task with `-ExtraArgs`, for example
-`-ExtraArgs '--exposure -6 --white-balance 4000'` (see [deployment](deployment.md)).
+and only then add gain if the picture is too dark. Include the existing crop and straightening options
+when updating the app task. For example, add the controls to
+`-ExtraArgs '--crop 460,290,1040,740 --straighten --exposure -6 --white-balance 4000'`.
+Pass the other current task options again too. If the new settings change the look of the cloth
+permanently, [relearn the empty table](deployment.md#what-is-where-on-the-pc).
 
 ## Load on the PC
 Measured with stage 1's `replay.py`, 1080p at 30 fps with a 10 s replay: about 220 MB of memory and about 14% of the CPU (all 16 threads).
