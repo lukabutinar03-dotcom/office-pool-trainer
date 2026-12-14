@@ -31,11 +31,11 @@ We build it in stages, so the first useful part works early and the clever parts
 ## Hardware
 | Item | What it does | Status |
 |---|---|---|
-| GEEKOM A5 mini PC (Ryzen 7 7730U, 16 GB, 500 GB) | Runs the apps and the camera processing | Set up, updates itself on every merge |
-| 180° fisheye USB camera with housing (1080p at 30 fps, 720p at 60 fps) | Sees the whole table from the lamp | Hangs from the lamp, see [docs/camera.md](docs/camera.md) |
+| GEEKOM A5 mini PC (Ryzen 7 7730U, 16 GB, 500 GB) | Runs the app and processes the camera feeds | Set up with automatic deploys from `main` |
+| 180° fisheye USB camera with housing | Sees the whole table from the lamp at 1080p and 30 fps | Mounted, see [camera settings](docs/camera.md) |
 | LINDY 42680 USB 2.0 over Cat6 extender, 50 m | Carries the camera signal and power ~15 m through the ceiling, no socket needed at the lamp | Installed |
 | Cat6 patch cable (~20 m) and zip ties | Links the two extender boxes; mounts the camera on the lamp | Installed |
-| Screen next to the table (office TV or monitor) | Shows the replay, drills and leaderboard | To decide |
+| Screen next to the table | Shows live footage, replays, scores and tournament brackets | Edge kiosk in use. Permanent placement is open |
 
 The stroke camera is just an old phone or iPad on a tripod to start with.
 
@@ -63,8 +63,7 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 - [ ] Third version: automatic drill scoring and shot stats
 
 ## How you can help
-Get involved. Bring ideas for drills, features and what the screen should show, test the early versions
-and tell us what works, and give us a hand with the cabling through the ceiling.
+Bring ideas for drills and features, try the app at the table, and tell us what works.
 
 ## Ideas
 Ideas live in [GitHub Issues](../../issues?q=is%3Aissue+label%3Aidea), labelled `idea` and by stage, so each
@@ -82,24 +81,22 @@ Press `v` or choose **Virtual table** to see the balls the camera finds. See
 pip install -r requirements.txt
 python replay/web.py --camera 0
 ```
-Then open http://localhost:8000/screen. The screen shows the table live. When you take a shot, the app
-sees the balls move and then stop, and plays the shot back once at normal speed, from a second before the
-hit until the balls stopped, using the whole picture. Each ball that rolls leaves a trail as it goes: white for
-the cue ball, orange for the others. Then it goes back to live by itself. Press `d` for the
-stage 1 view instead: the whole table 10 seconds late (`--delay`), with a small live picture in the corner so
-you can line up the next shot.
+Then open http://localhost:8000/screen. The screen shows the table live. When the app detects a shot
+and the screen is free to replay it, the shot plays once at normal speed. The clip normally starts a
+second before the hit and ends half a second after the last movement, with an eight-second cap.
+Rolling balls leave trails, white for the cue ball and orange for the others. Then the screen goes back
+to live. Press `d` for the Stage 1 view, which shows the table 10 seconds late (`--delay`) with a small
+live picture in the corner so you can line up the next shot.
 
 ### The phone remote
 On a phone connected to the office Wi-Fi, scan the QR code or enter the address under the table picture.
-In the remote, tap *Start game*, choose WPA or Casual 8-ball, WPA or Casual 9-ball, or snooker, tap two players (or *Add
-player* and type a name), choose who breaks, and tap *Start game* at the bottom. During play, the table
-screen shows the scores, today's tally and the game clock. The remote also has *Replay last shot*,
-*Skip replay* and, for casual scoring, *End game*,
-which asks who won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
-remote offers *Rematch* with the same players. Any number of phones can be remotes at once; a tap sent from an
-out-of-date view is refused and the phone redraws. Multiple phones can still record pots and fouls
-in the same rack, and a delayed scoring tap stays tied to that rack (see
-[decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md), point 4).
+In the remote, tap *Start game* and choose *WPA 8-ball*, *Casual 8-ball*, *WPA 9-ball*, *Casual 9-ball*
+or *snooker*. Select two players (or tap *Add player* and type a name), choose who breaks, and tap
+*Start game* at the bottom. During play, the screen shows the scores, today's tally and the game clock.
+After a game, the screen shows the result for 20 seconds and the remote offers *Rematch* with the same players.
+Several phones can act as remotes. If another phone has already changed the game, actions such as
+*End game* can be refused so you can review the new state. Casual pots and fouls stay tied to the game
+shown on the phone. See [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md), point 4.
 
 **WPA 8-ball.** Confirm one shot at a time on the phone. Select every ball pocketed or driven off the
 table and record any foul. Use *Confirm obvious pot* for an obvious shot. For an explicit call, select the
@@ -112,14 +109,15 @@ Use the numbered buttons to select pocketed balls, *Scratch* to mark a scratch, 
 available during play. When the camera detects a shot, *Replay last shot* is available on the rack screen.
 [WPA Rules of Play, 21 October 2026](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=18)
 
-**Casual scoring.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
-under the player who fouled; then, if you like, tap what kind of foul it was (in snooker also the penalty, 4
-points unless you change it). *Undo* stays at the bottom of the remote and takes back the last action
-shown beside it. The app passes the turn when the balls stop after a shot with no *Potted* for the player
-at the table, or with a foul. Both screens mark the current player with an *At the table* label and show
-their current run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it
-right and starts a fresh run for the player taking over (see
-[decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
+**Casual scoring.** Tap *Potted* under the player who potted a ball (in snooker, tap the ball's colour).
+Tap *Foul* under the player who fouled. You can also specify the foul and, in snooker, adjust the penalty
+from its default of 4 points. *Undo* takes back the action shown beside it. When the app detects the end
+of a shot, the shooter keeps the table if they recorded a pot without a foul. A pot recorded before the
+next shot starts can still update the turn. Both screens mark who is at the table and show their
+current run (break in snooker). Use *Swap turn*
+to correct a missed or extra detection. The remote also offers *Replay last shot*, *Skip replay*, and
+*End game*, where you can choose a winner or *No result*. See
+[decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6.
 
 **WPA 9-ball.** Choose *WPA 9-ball* to referee a rack from the phone. For each shot, confirm first
 contact, any pocketed or jumped balls, and any foul. The remote shows the lowest ball still on the
@@ -127,9 +125,10 @@ table, ball in hand, when to spot the 9, and the push-out and two-foul warning o
 or a warned third consecutive foul decides the rack. Review the ruling, then tap *Save rack result*.
 Use *Legal dry break* or *Legal miss* to record a shot with legal first contact and enough rail contact.
 Tap *Scratch* to mark a scratch, then confirm the shot with any balls pocketed. Use *Undo last shot*
-to correct a result. *Camera replay* holds the optional replay controls. Manual entry works without a camera.
+to correct a result. When a detection is available, open *Camera replay* to review it or attach it to the
+confirmed shot. Manual entry works without a camera.
 The rack uses the [October 2026 WPA rules](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=22),
-with the standard four-rail requirement on a dry break. *9-ball* uses casual scoring.
+with the standard four-rail requirement on a dry break.
 
 **Tournaments.** With the table free, tap *New tournament* on the remote, choose the game and select
 2 to 16 existing players. The app draws a single-elimination bracket and assigns byes as needed.
@@ -169,9 +168,8 @@ Shots are found by finding the balls on the cloth and watching whether they move
 the table or swinging their cue don't count. How it works, its options and how to tune them on a clip:
 [docs/shot-detection.md](docs/shot-detection.md).
 
-`replay/replay.py` is the first version of the same screen, drawn in its own window instead of a browser. It
-takes the same camera options plus `--fullscreen` and `--screen 1920x1080`, and stays until the web screen has
-proven itself at the table.
+`replay/replay.py` is the Stage 1 fixed-delay fallback. It runs in its own OpenCV window and takes the
+same camera options plus `--fullscreen` and `--screen 1920x1080`.
 
 Useful options (all in `python replay/web.py --help`):
 
@@ -189,7 +187,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--lens-centre x,y`, `--lens-focal`, `--tilt` | With `--straighten`: the table lens, measured already; see [docs/camera.md](docs/camera.md) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
 | `--host`, `--port` | Where the web app listens (default `127.0.0.1:8000`, this PC only; `--host 0.0.0.0` lets phones in) |
-| `--data` | Folder for players, games and saved replays (default `data` next to the app) |
+| `--data` | Folder for players, games, saved replays and table calibration (default `data` next to the app) |
 | `--remote-url` | The address in the QR code, if the one the app finds by itself is wrong |
 | `--sounds` | Folder of sound files of your own, such as `foul.mp3` (default `sounds` in `--data`) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
@@ -204,8 +202,8 @@ Open **Saved replays** on the table screen to watch an earlier shot. The player 
 you can start watching while the rest loads. Use **Playback speed** in the player to slow the clip down
 to 0.75×, 0.5×, or 0.25×, or return to normal speed with 1×. Choose **Export MP4** beside a shot to
 download it at full resolution. Both videos show the recorded ball trails and the stroke camera view
-when available. Every detected shot is saved automatically. The list shows the newest shots first and
-survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
+when available. The app saves detected shots automatically when it has footage. The list shows the newest
+shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
 The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
@@ -216,8 +214,8 @@ and compare: a ball in the tray is one the app does not see, so it can't tell wh
 playing surface is rectangular so the rails meet the pockets. While the app is still learning the table,
 the outline follows the cloth seen by the camera. The game is the one being played or set
 up on the remote, else the last one played, else `--game`. The game choices, their balls, and their basic
-scoring settings are in `replay/game_kinds.py`. Confirmed shot results for WPA 9-ball are interpreted in
-`replay/nine_ball.py`.
+scoring settings are in `replay/game_kinds.py`. Confirmed WPA shot results are handled by
+`replay/eight_ball.py` and `replay/nine_ball.py`.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and

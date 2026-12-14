@@ -86,9 +86,11 @@ it was replaced by this one.
    at the patch's own angle. The patch must fill at least 60 % of that box by default, and its longer side
    can be at most `--ball-aspect` (2.2) times its shorter side. **Balls touching** make one patch. The finder
    first tries narrow joins to split groups of up to four balls. For a dense group such as a break rack, it
-   looks for separate centres using gaps in the foreground and colour edges between balls. It assigns pixels
-   to the nearest centre.
-   The pieces must look like individual balls and be within 30 % of the usual ball width when it is known.
+   looks for separate centres using gaps in the foreground and colour edges between balls. It assigns
+   pixels to the nearest centre and checks the resulting pieces for ball size and shape. For a compact
+   15-ball rack, it can also fit a five-row triangle when the outline and individual ball colours support
+   the fit. A thin bridge from a cue or finger can join a visible ball to a reaching hand. The finder
+   removes thin connections and checks the isolated parts for visible balls.
 
    Until the table is learnt, there is no empty table to compare with, so balls are what **stands out from
    the cloth around them**: every pixel is compared with the typical colour (the median) of a square
@@ -115,15 +117,19 @@ it was replaced by this one.
 5. A **shot** starts when the first ball moves and ends when no ball has moved for `--shot-still` (1.5 s).
    Movement shorter than `--shot-shortest` (0.5 s, a nudge) or longer than `--shot-longest` (20 s,
    racking) is not a shot.
-6. When a shot ends, the screen plays it back once at normal speed: from `--replay-before` (1 s) before the
-   first ball moved to `--replay-after` (0.5 s) after the last one stopped, at most `--replay-longest` (8 s:
-   a longer shot is replayed from the hit and cut off after 6 s). The stroke camera plays the same seconds beside it. Then the screen goes back to live.
+6. In **Auto replay**, a clip runs at normal speed, starting up to `--replay-before` (1 s) before the
+   first ball moved and ending `--replay-after` (0.5 s) after the last one stopped. The clip ends earlier
+   if it reaches `--replay-longest` (8 s) from the clip start. The stroke camera plays the same seconds
+   beside it, then the screen returns to live. A detection during another replay is still saved if its
+   footage is available. The replay already playing runs to completion.
 
 So a replay starts about 1.5 s after the last ball stops. Every camera keeps the last `--history` seconds
 (20 s) in memory for this, about 200 MB per camera at 1080p. Finding the balls costs about 6 ms per frame.
 
 On the screen, `r` plays the last shot again and `space` skips a replay; the controls bar has the same
 buttons, and so does the phone remote.
+Use **Saved replays** on the table screen to find an earlier shot or play it in slow motion. **Replay last
+shot** can use the saved footage after the live buffer expires or the app restarts.
 
 ## Ball trails
 While a shot replays, each ball that rolled draws its path behind it, from the start of the clip to the moment
@@ -146,11 +152,10 @@ second, the cue stays unknown until a new track has enough evidence. Balls seen 
 are excluded from becoming the cue while their tracks persist. The virtual table and replay use the same
 identity. Replay trail colours are fixed when playback begins.
 
-The trails are drawn only on the table camera's pictures of the replay itself: not on the stroke camera, and
-not on the live picture shown when a shot's pictures are no longer kept. That costs about 20 ms per 1080p frame
-while a replay plays (it runs beside the web server, not in its way). `--no-trails` turns them off. A ball that
-is never found (a yellow ball on yellow-green cloth, one under a lamp's glare) gets no trail. The positions are
-kept as long as the pictures (`--history`).
+Trails are drawn on the overhead camera view during a replay. Saved replays include the rendered trails,
+so they stay visible in the player and in MP4 exports. `--no-trails` turns them off for new shots.
+A ball the camera never finds gets no trail. The live tracker retains positions for `--history` seconds,
+alongside the buffered camera frames.
 
 ## What fools it
 - **Balls hidden for a moment.** A player's arm or body over a ball hides it; when it shows again in the
@@ -183,17 +188,18 @@ kept as long as the pictures (`--history`).
 Skip and replay-last-shot cover the mistakes.
 
 ## Tuning on a clip
-Film a few minutes of real play with the table camera (with the same `--crop` and `--rotate` you use at the
-table), then run:
+For a quick check on footage taken directly from the camera, crop the clip to the table and set the
+rotation if needed. For example:
 
 ```
-python replay/find_shots.py table-clip.mp4 --crop 200,40,1520,1000
+python replay/find_shots.py table-clip.mp4 --crop 460,290,1040,740
 ```
 
 Balls are found by comparing with the empty table, so the clip must start with 10 seconds of the empty
 table, or give one: `--empty empty-clip.mp4` (filmed the same way), or `--table` with the `table.json` the app
 learnt (with `table-empty.png` next to it) for a clip recorded from the app's own stream. A clip recorded from
-`/stream/table/live` is already cropped and straightened, so it needs no `--crop`:
+`/stream/table/live` already has the running app's crop, rotation and straightening. Use that stream
+to match what the detector sees at the table:
 
 ```
 python replay/find_shots.py real-play.avi --table C:\apps\office-pool-trainer\data\table.json
@@ -231,8 +237,8 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 
 All shot options work the same in `find_shots.py` and `web.py`. On the running app, `/api/status` shows how
 many balls are found right now and how many are moving (`shots.balls`, `shots.moving_balls`), and
-`/api/layout` where they are, with the locked table's outline (the virtual table uses its bounding box, see
-`replay/layout.py`; `locked` is false while the table is still being learnt).
+`/api/layout` shows their positions and the table outline. The virtual table uses the calibrated playing
+surface when available. `locked` is false while the table is still being learnt.
 Put the options that work into the task on the table PC with `-ExtraArgs` (see [deployment.md](deployment.md)).
 
 ## Benchmarking continuous play

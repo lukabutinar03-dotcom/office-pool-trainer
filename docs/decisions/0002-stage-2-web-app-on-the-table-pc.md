@@ -2,9 +2,14 @@
 Status: accepted
 Date: 2026-12-02
 
+**Implementation status.** Stage 2 includes the web screen, phone remote, games, ball tracking and replay
+trails. The leaderboard and scheduled database backups below are still planned. See the
+[README](../../README.md#what-were-building) for the current roadmap and
+[shot detection](../shot-detection.md) for the current detector and replay settings.
+
 ## Context
-Stage 2 adds games with a score, an automatic replay of every shot, and a leaderboard. Drills come in a later
-phase (see the end of *Decision*). To build stage 2, we need:
+Stage 2 adds games with a score, automatic replays with ball trails, and a leaderboard. Drills come in
+[Stage 3](#stage-3-drills-and-shot-stats). To build Stage 2, we need:
 
 - **the table screen as the app**: it opens on the mini PC by itself and shows everything (menus, players,
   the game, the score, replays, leaderboard). A **phone is just a remote** for it: buttons to press and a
@@ -46,9 +51,9 @@ Constraints:
    phone's keyboard is the easy way to type names); during a game the score buttons (point 5), *Undo*,
    *Replay last shot*, *Skip* and *End game*. Any number of phones can be remotes at once.
 4. **One state, two views:** what the app is doing (home, choosing players, playing, leaderboard) is a small
-   state machine on the server, in plain Python. Remote buttons send actions to it, and the screen and every
-   phone redraw from the new state, pushed to them at once (server-sent events or a WebSocket). This keeps
-   them in step and lets us test the whole flow without a browser.
+   state machine on the server, in plain Python. Remote buttons send actions to it. The table screen
+   polls for status, and the phones keep a request open for new state. This keeps them in step and lets
+   us test the whole flow without a browser.
 
    **Several phones, one game: no tap counts twice, none acts on something its player did not see.**
    - The state has a **version** number that goes up with every change, and every view shows the version it
@@ -93,11 +98,10 @@ Constraints:
 6. **Shot-triggered replay:** the app keeps the last 20 s of every camera in memory and finds the balls on
    the table camera's picture. A shot is *balls moving, then no ball moving again* (default: none for 1.5 s).
    When a shot ends, the screen plays it back once at normal speed, with the stroke camera beside it over the
-   same seconds, then returns to live. The clip runs from 1 s before the first ball moved to the moment the
-   balls stopped, at most 6 s (a longer shot is cut off at the end). Balls are found on a small copy of the cropped table picture: the round
-   patches inside the cloth that are not cloth colour, ball-sized and away from the cushions. A ball moves when
-   its centre moves by more than a fraction of its width. This costs a few milliseconds per frame. Timings,
-   thresholds and the replay speed are settings; slow motion can come later if we want it.
+   same seconds, then returns to live. The current clip defaults to 1 s before the first movement and
+   0.5 s after the last movement, capped at 8 s. The detector compares each frame with the calibrated
+   empty table to find balls. See [shot detection](../shot-detection.md#how-it-works) for the detector
+   and timing options.
 
    *Changed on 3 December 2026, after testing at the table:* this point first watched the picture for motion
    (the share of pixels that changed). At the table, people walking around it, leaning over it and moving
@@ -114,7 +118,7 @@ Constraints:
    numbered SQL scripts that the app applies at start-up. The database runs in WAL mode, so the screen can read
    while a phone writes.
 
-   **Backups are consistent snapshots.** Once a day the app writes a backup with SQLite's own backup function
+   **Planned backups use consistent snapshots.** Once a day the app would write a backup with SQLite's own backup function
    (`sqlite3.Connection.backup()`) into a new file in `data\backups\`, while it keeps running. It never copies
    the database file itself: in WAL mode, recent results may still sit in the separate `-wal` file, and a
    plain file copy can miss them or catch a half-written page. Each new backup is checked with
@@ -144,13 +148,11 @@ New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI
    results (CSV).
 7. Remove `replay.py` and the OpenCV screen code once nobody misses them.
 
-### Later phase: drills
-A drill library (straight-in shots, stop, follow and draw, running a line of balls, position play) with
-*Made* and *Missed* on the remote and drill results on the leaderboard. The plan for when we get there: one
-TOML file per drill in the repo (`drills/*.toml`: name, game, set-up, instructions, how an attempt is scored,
-attempts per set), so anyone can add a drill with a pull request, while results stay in the database. Reading
-TOML with the built-in `tomllib` needs Python 3.11, so the minimum Python goes up from 3.10 then (the PC and CI
-run 3.12). Which drills come first is decided at that point.
+### Stage 3: drills and shot stats
+Build on Stage 2 ball tracking to score position drills automatically and collect shot stats such as potting
+percentage by distance. The original drill-library proposal included *Made* and *Missed* on the remote
+and one TOML file per drill in the repo. Which drills come first and how their definitions are stored are
+implementation decisions for Stage 3. Using the standard-library `tomllib` would require Python 3.11 or newer.
 
 ## Alternatives considered
 - **Keep the OpenCV window and draw stage 2 into it**, with a separate small web server only for the phones.
@@ -189,8 +191,8 @@ run 3.12). Which drills come first is decided at that point.
   shot* cover the rest.
 - The score is only as good as the taps. Somebody has to tap *Potted* and *Foul* during the game; *Undo* fixes
   mistakes, and the score on the screen makes them easy to spot.
-- Stage 3 overlays (the cue ball's path, target zones) can be drawn either into the frames on the server or
-  over the picture in the browser (canvas or SVG). Stage 4's projector would be just another browser window.
+- Stage 2 draws ball trails into the overhead replay frames. Stage 3 can use the same positions to score
+  target-zone drills. Stage 4's projector could use another browser window.
 - The app becomes reachable from the office network on port 8000, so the PC needs a Windows Firewall rule for
   that port on the private network profile. It must not be reachable from the internet. Anyone on the office
   network can start games and keep score; that is accepted.
@@ -218,4 +220,4 @@ run 3.12). Which drills come first is decided at that point.
 - Commands from several phones are safe to retry and are refused when sent from an out-of-date view, with
   tests for each case (point 4).
 - Backups are consistent snapshots made with `sqlite3.Connection.backup()`, checked, and covered by a restore
-  test (point 8).
+   test when implemented (point 8).

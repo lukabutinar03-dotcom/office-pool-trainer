@@ -23,7 +23,8 @@ open an issue; follow [SECURITY.md](SECURITY.md).
 `<type>/<kebab-case-description>` with type one of: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
 
 ## Commit messages and PR titles
-Format: `<type>: <short imperative summary>` (max ~72 chars), e.g. `feat: add straight-in shot drill`.
+Use `<type>: <short imperative summary>`, for example `feat: add straight-in shot drill`.
+An optional scope is allowed, as in `docs(replay): explain saved playback`. Aim for about 72 characters or fewer.
 Because we squash-merge, the **PR title becomes the commit on `main`**, so CI checks the PR title.
 Use the same types as branches. Put the "why" in the body.
 
@@ -67,9 +68,15 @@ GitHub branch protection is the real enforcement.
 - Anything with logic gets a test in `tests/` (`pytest`). Bug fix = a test that fails before the fix.
 - Code that needs the real camera or table can't run in CI: keep it thin, and describe your manual test in the PR
   (for example "ran on a 20 s clip, replay appeared after 10 s").
-- Run `ruff check . && ruff format --check . && pytest` before pushing. CI runs the same, and also
-  `node tests/js/test_effects.js` for the screen's sound and animation rules (run it too if you have Node; it
-  also runs in the browser console on `/screen`).
+- Run `ruff check .`, `ruff format --check .` and `pytest` before pushing. CI runs the Python checks on
+  3.12. To run the same browser behavior checks locally with Node.js, run these from the repository root.
+
+  ```sh
+  node tests/js/test_effects.js
+  node tests/js/test_kiosk_start.js
+  node tests/js/test_reconnect.js
+  node tests/js/test_saved_replay.js
+  ```
 
 ## Documentation
 - **A change in behaviour, setup or usage updates the docs in the same PR** (README, this file, or `docs/`).

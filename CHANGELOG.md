@@ -22,6 +22,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 ### Added
 - Quick live shot controls for WPA pool, with manual entry and optional camera replay (#116).
 - WPA 8-ball with confirmed shots, solids and stripes, break choices, ball in hand, and rack results (#119).
+- Single-elimination tournaments for 2 to 16 players, with byes, brackets on the table screen, and
+  progress saved across restarts (#12).
 - `--exposure`, `--white-balance` and `--gain` fix the table camera's picture settings, so ball and cloth colours no
   longer drift with the camera's automatic settings (#129). Left out, the camera stays automatic as before.
 - Slow-motion playback at 0.75×, 0.5×, and 0.25× in the saved replay player (#114).

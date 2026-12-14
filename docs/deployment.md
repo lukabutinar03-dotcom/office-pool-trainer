@@ -21,9 +21,11 @@ under the app directory for manual recovery.
 | `C:\apps\office-pool-trainer\app` | Copy of the repo, replaced on every deploy |
 | `C:\apps\office-pool-trainer\.venv` | Python environment |
 | `C:\apps\office-pool-trainer\config` | Local settings for this PC. Never touched by a deploy, never in git |
-| `C:\apps\office-pool-trainer\deployed-version.txt` | Commit that is running now |
-| `C:\apps\office-pool-trainer\data` | The database of players and games. Never touched by a deploy, never in git |
-| `C:\apps\office-pool-trainer\data\table.json` | Where the table is in the camera picture, learnt by the app on its first start and then locked in place, with the empty table's picture next to it (`table-empty.png`): balls are what differs from it. **Delete it if the camera is moved or the light over the table changes for good**, then restart the app task: it learns the table again in 10 seconds (**keep the table clear**). A `table.json` without `table-empty.png` (saved before #55) is learnt again by itself on the next start. See [shot-detection.md](shot-detection.md#how-it-works) |
+| `C:\apps\office-pool-trainer\deployed-version.txt` | Commit from the last successful deployment |
+| `C:\apps\office-pool-trainer\data` | Local app data, kept across deployments and outside git |
+| `C:\apps\office-pool-trainer\data\pool-trainer.sqlite3` | Players, games, scores, tournaments and app settings |
+| `C:\apps\office-pool-trainer\data\shot-replays.sqlite3` | Archive of the latest 100 saved replays |
+| `C:\apps\office-pool-trainer\data\table.json` | Table calibration, paired with `table-empty.png`. If the camera moves or the lighting changes permanently, delete `table.json` and restart the app task with the lamp on and the table clear. See [how calibration works](shot-detection.md#how-it-works) |
 | `C:\apps\office-pool-trainer\data\sounds` | Sound files of your own for the screen, such as `foul.mp3` (see [Sounds of your own](#sounds-of-your-own)) |
 | `C:\apps\office-pool-trainer\logs\web.log` | The app's log: cameras connecting, frame rates, errors (kept to about 4 MB) |
 | `C:\apps\office-pool-trainer\edge-profile` | The screen browser's own Edge profile |
@@ -46,8 +48,9 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    is allowed to play sound without a click first, for the screen's sound effects (off until someone turns
    them on with the switch on the remote).
    Add `-Stroke <phone stream URL>` for the stroke camera and `-ExtraArgs '--rotate 180'` for any other
-   option. Run the script again to change them. The phone's address stays in the task on this PC; never put
-   it in the repo. To start now instead of at the next logon, run the command the script prints.
+   option. Run the script again to change them. Keep the phone's address in the task on this PC. Once the
+   app files and Python environment have been deployed, use the command the script prints to start both
+   tasks without signing out.
 
    Running it again replaces the whole command line, so pass every option again, not only the new one.
    To see what the app task runs now:
@@ -77,13 +80,14 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 3. Install the runner. On GitHub open *Settings > Actions > Runners > New self-hosted runner* (Windows) and
    follow the download steps. Then, in the runner folder (for example `C:\actions-runner`):
    ```
-   .\config.cmd --url https://github.com/lbutinar/office-pool-trainer --token <ONE-TIME-TOKEN> --labels table-pc --runasservice --windowslogonaccount "<PC-NAME>\<USER>"
+   .\config.cmd --url https://github.com/lukabutinar03-dotcom/office-pool-trainer --token <ONE-TIME-TOKEN> --labels table-pc --runasservice --windowslogonaccount "<PC-NAME>\<USER>"
    ```
    The registration token is shown on that GitHub page and works once. Never put it in the repo.
    Run the service as the same user as step 2, so the deploy can restart that user's task and find Python.
 4. Set the PC to **log in automatically** and to start on its own after a power cut. The screen needs a
    logged-in desktop.
-5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
+5. In *Settings > Actions > Runners*, check that the runner is **Idle**. Watch the *Deploy* run after the
+   next approved PR merges into `main`. On a fresh PC this installs the app and Python environment.
 
 ## Opening the screen
 
@@ -117,15 +121,16 @@ built-in sound plays instead. These files stay on this PC only: never commit the
 ## Phones on the office Wi-Fi
 The remote is a web page that phones open on the table PC, from the QR code under the table picture. So the
 app listens on the office network (`--host 0.0.0.0`) and Windows must let the phones in. `install-app-task.ps1`
-sets up both: it passes `--host 0.0.0.0` and adds the firewall rule *Office pool trainer* for port 8000, on
-private networks only. Check it once:
+passes `--host 0.0.0.0` and adds the firewall rule *Office pool trainer* for the port set by `-Port`
+(8000 by default), on private networks only.
 
 1. `Get-NetConnectionProfile` must show the office network as **Private**. The rule only applies there, and the
    app must never be reachable from a public network. The script warns when no network is Private.
 2. On a phone on the office Wi-Fi, scan the QR code on the screen. The remote's *Start game* page means it
    works. A timeout means the network profile is not Private, or the Wi-Fi keeps devices apart.
-3. If the QR code shows `localhost` or a wrong address (a PC with several network cards), add
-   `--remote-url http://<address>:8000/` to `-ExtraArgs`. `ipconfig` shows the PC's IPv4 address.
+3. If the QR code shows `localhost` or the wrong address, use `ipconfig` to find the PC's office-network
+   IPv4 address. Add `--remote-url http://<address>:8000/` to `-ExtraArgs`, using the actual app port if
+   you changed it.
 
 Anyone on the office network can then open the screen and use the remote. That is accepted in
 [decision 0002](decisions/0002-stage-2-web-app-on-the-table-pc.md).
@@ -147,5 +152,6 @@ Open the failed *Deploy* run on GitHub for the log. The workflow runs the script
 `-ExecutionPolicy Bypass`, so the PC's PowerShell execution policy does not need to change. The old app files stay in place if the dependency install fails.
 If the screen stays on *Starting the pool trainerâ€¦* or *Reconnectingâ€¦*, check `logs\web.log` and follow
 [Opening the screen](#opening-the-screen).
-To deploy by hand from a clone of the repo, run `scripts\deploy.ps1`. To stop auto-deploys, disable the *Deploy*
-workflow in the Actions tab or stop the runner service.
+For a manual deploy on the table PC, run `scripts\deploy.ps1` from a clean checkout of the reviewed
+`origin/main` revision you intend to deploy. To stop auto-deploys, disable the *Deploy* workflow in the
+Actions tab or stop the runner service.

@@ -6,6 +6,10 @@ Run from the repository root with the usual Python dependencies installed.
 python replay/compare_detection.py --json comparison.json
 ```
 
+The tables below record specific past captures and detector versions. Rerun the comparison to
+measure the current detector. Use the [shot benchmark](shot-detection.md#benchmarking-continuous-play)
+to measure missed or false replays on moving footage.
+
 The five modes receive identical images. Full and partial straightening use the app's OpenCV transform
 at strengths 1.0 and 0.7. Both raw modes use the camera crop and rotation before straightening.
 Full with original colour keeps the 1.0 detections and maps the colour-sampling circle back to the
@@ -49,6 +53,8 @@ Four different empty frames and 20 occupied frames cover three stationary layout
 The expected centres come from the hand marks in original camera coordinates, projected
 into the detector image. Each expected centre must match a different detection within
 3.5 detector pixels. Pytest reports misses and extra centres by frame and runs in CI.
+The same test module checks that the detector can recover the individual balls in a tight 15-ball
+rack using a pair of occupied and empty camera crops.
 
 On these frames, main at `03a809b` found all 136 marked ball observations, with one
 extra on the cloth and three at the same rail spot. Checking foreground contrast against

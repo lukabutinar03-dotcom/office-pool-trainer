@@ -2,6 +2,9 @@
 Status: accepted
 Date: 2026-12-02
 
+The Stage 2 app uses separate Windows tasks for the web app and the Edge kiosk. For the current setup
+and deployment recovery steps, see [Deployment to the table PC](../deployment.md).
+
 ## Context
 The apps run on one mini PC at the table (Windows for now). We want every merge to `main` to update that PC
 without anyone logging in. The repo is public, and the PC sits on the office network with no inbound access.
