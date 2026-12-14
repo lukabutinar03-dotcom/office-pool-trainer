@@ -271,9 +271,12 @@ class Table:
                 raise Refused("Use the rack's confirmed shot controls.")
             return self._score_command(action, c, now)
 
-        if action in ("rack", "rack_replay"):
+        if action == "rack_replay":
             self._need("playing")
-            return self._nine_ball_command(s.game, action, c, now)
+            return self._rack_replay(s.game, c)
+        if action == "rack":
+            self._need("playing")
+            return self._nine_ball_command(s.game, c, now)
 
         if action == "end":
             self._need("playing")
@@ -334,19 +337,25 @@ class Table:
         log.info("game %d ended, winner %s", game.id, winner)
         return True
 
-    def _nine_ball_command(self, game: Game, action: str, c: dict, now: float) -> bool:
+    def _rack_replay(self, game: Game, c: dict) -> bool:
+        if game.rack_engine is None or type(c.get("game")) is not int or c["game"] != game.id:
+            raise Refused("That replay is not from this rack.")
+        key = c.get("replay")
+        detections = self._store.shot_replays(game.id)
+        if not isinstance(key, str) or key not in detections:
+            raise Refused("That replay is not from this rack.")
+        if game.rack_engine == "eight_ball" and detections[key] < self._eight_ball_rack(game).started_at:
+            raise Refused("That replay is not from this rack.")
+        if self._shots is None or not self._shots.replay_by_key(key):
+            raise Refused("The footage for that shot is unavailable.")
+        return False
+
+    def _nine_ball_command(self, game: Game, c: dict, now: float) -> bool:
         if game.rack_engine != "nine_ball":
             raise Refused("This game does not use 9-ball rulings.")
         if type(c.get("game")) is not int or c["game"] != game.id:
             raise Refused("That ruling was for a different rack.")
         detections = self._store.shot_replays(game.id)
-        if action == "rack_replay":
-            key = c.get("replay")
-            if not isinstance(key, str) or key not in detections:
-                raise Refused("That replay is not from this rack.")
-            if self._shots is None or not self._shots.replay_by_key(key):
-                raise Refused("The footage for that shot is unavailable.")
-            return False
         rack = nine_ball.Rack(game, self._store.rack_events(game.id))
         # A camera detection may update the table view while someone fills out a shot result.
         if c.get("revision") != rack.revision:
@@ -429,7 +438,7 @@ class Table:
     def _score_command(self, action: str, c: dict, now: float) -> bool:
         g = self._state.game
         if action in RACK_ACTIONS:
-            return self._eight_ball_command(g, action, c)
+            return self._eight_ball_command(g, action, c, now)
         if g.rulebook:
             raise Refused("Use the confirmed shot controls for WPA 8-ball.")
         if action in ("pot", "foul"):
@@ -482,7 +491,7 @@ class Table:
     def _eight_ball_rack(self, game: Game) -> eight_ball.Rack:
         return eight_ball.play(game, self._store.rack_events(game.id))
 
-    def _eight_ball_command(self, game: Game, action: str, c: dict) -> bool:
+    def _eight_ball_command(self, game: Game, action: str, c: dict, now: float) -> bool:
         if type(c.get("game")) is not int or c["game"] != game.id:
             raise Refused("That score was for a different game. Try again.")
         if game.rack_engine != "eight_ball":
@@ -502,16 +511,25 @@ class Table:
                 detail = rack.shot(c)
             except ValueError as error:
                 raise Refused(str(error)) from None
+            replay = c.get("replay")
+            if replay is not None:
+                if not isinstance(replay, str) or replay not in rack.replay_candidates(
+                    self._store.shot_replays(game.id)
+                ):
+                    raise Refused("Choose an unused detection from this rack.")
+                detail["replay"] = replay
             event = "shot"
         elif action == "rack_choice":
             choice = c.get("choice")
             if choice not in rack.choices:
                 raise Refused("Choose one of the available break options.")
             event, detail = "choice", {"choice": choice}
+            if choice in ("rebreak", "other_rebreak"):
+                detail["started_at"] = now
         else:
             if rack.breaking or rack.winner is not None or rack.choices:
                 raise Refused("Only a rack in play can be declared a stalemate.")
-            event, detail = "stalemate", {}
+            event, detail = "stalemate", {"started_at": now}
         self._store.add_rack_event(game.id, rack.turn, event, detail)
         return True
 
@@ -550,7 +568,7 @@ class Table:
                 return
             wall = self._clock()
             start, end = wall - (now - shot.start), wall - (now - shot.end)
-            ruled = game.rack_engine == "nine_ball"
+            ruled = game.rack_engine is not None
             if end < game.started_at or (ruled and start < game.started_at):
                 return  # a detection from before a confirmed-shot rack must not be offered for it
             with self._store.transaction():
@@ -701,7 +719,7 @@ class Table:
         if first is not None and second is not None and first != second:
             leader = g.player1 if first > second else g.player2
         return {
-            **({"rack": rack.view()} if rack is not None else {}),
+            **({"rack": rack.view(self._store.shot_replays(g.id))} if rack is not None else {}),
             "players": [
                 {
                     "id": side.player,

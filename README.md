@@ -104,8 +104,9 @@ table and record any foul. Use *Confirm obvious pot* for an obvious shot. For an
 intended ball and pocket and where the called ball went in if pocketed. Select *Declared safety* when the
 shooter called safety. After a dry break, say whether four object balls reached a rail.
 The app shows who shoots next, the balls remaining, and any break choice or ball-in-hand restriction.
-Use *Undo last action* to correct a shot or break choice, and *Save result* once the rack is decided.
-The scorekeeper judges the shot at the table. The camera is optional and supplies replays when available.
+Use *Undo last shot* or *Undo last action* to make a correction, and *Save result* once the rack is decided.
+When the camera detects a shot, select it under *Attach detected replay* and tap *Review detection* to play it
+on the table screen. Confirm the result to keep the replay in *Shot history*. Manual entry works without a camera.
 [WPA Rules of Play, 21 October 2026](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=18)
 
 **Casual scoring.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
