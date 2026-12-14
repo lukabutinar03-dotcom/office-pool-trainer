@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 import pytest
-from shots import Balls, ShotDetector, ShotSettings, find_balls, moved_balls
+from shots import Balls, ShotDetector, ShotSettings, along_cue, find_balls, moved_balls
 from table_area import LEARN_SECONDS, LEARN_STEP, TableLock
 
 FPS = 30
@@ -204,6 +204,16 @@ def test_cue_ball_just_beyond_the_shaft_is_kept():
     cv2.line(frame, (0, 160), (219, 160), CUE, 3)
     found = find_balls(frame, ShotSettings(), locked().area)
     np.testing.assert_allclose(found.centres, [(230, 160)], atol=1)
+
+
+def test_a_row_of_balls_is_not_a_cue_shaft():
+    foreground = np.zeros((100, 100), np.uint8)
+    centres = [(20, 25), (33, 25), (46, 31)]
+    radii = [7, 6, 7]
+    for centre, radius in zip(centres, radii, strict=True):
+        cv2.circle(foreground, centre, radius, 255, -1)
+
+    assert not along_cue(foreground, np.array(centres), 2 * np.array(radii), smallest=6).any()
 
 
 def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():

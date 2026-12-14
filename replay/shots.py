@@ -68,7 +68,7 @@ DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the l
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
 CUE_LINE_GAP = 1.0  # multiples of the smallest ball diameter, to bridge changes in background contrast
 CUE_LINE_DISTANCE = 0.35  # candidate diameters from the centre to a shaft edge
-CUE_SHAFT_FILL = 0.55  # how much of a line sampled just inside the edge should be foreground
+CUE_SHAFT_FILL = 0.55  # how much of the shaft edge should have foreground consistently on one side
 # A ball rolling fast, blurred along its way (#40). The faster it rolls the longer and thinner its streak:
 # what stands out of it gets thinner as each spot sees the ball for less of the camera's exposure.
 STREAK_ACROSS = (0.5, 1.15)  # how wide a streak is across, in ball widths: not a cue, not an arm
@@ -317,15 +317,15 @@ def along_cue(foreground: np.ndarray, centres: np.ndarray, widths: np.ndarray, s
     matches = (projection >= 0) & (projection <= lengths) & (distance <= CUE_LINE_DISTANCE * widths[:, None])
     cue = np.zeros(len(centres), dtype=bool)
     for k in np.flatnonzero(matches.any(axis=0)):
-        # Check for a narrow strip alongside the edge. A long edge from a hand or a group of
-        # balls can pass close to a ball centre too, but has more foreground farther from the edge.
+        # A shaft has a narrow strip of foreground consistently on the same side of its edge.
+        # A line through a row of balls can pick up foreground on opposite sides in different places.
         offsets = smallest * np.array([-1.25, -0.5, 0.5, 1.25])
         points = np.linspace(starts[k], starts[k] + vectors[k], round(lengths[k]))
         xs, ys = np.rint(points[:, None] + offsets[:, None] * across[k]).astype(int).transpose(2, 0, 1)
         fill = (
             foreground[ys.clip(0, foreground.shape[0] - 1), xs.clip(0, foreground.shape[1] - 1)] > 0
         ).mean(axis=0)
-        if max(fill[1:3]) >= CUE_SHAFT_FILL and max(fill[0], fill[3]) < CUE_SHAFT_FILL:
+        if abs(fill[1] - fill[2]) >= CUE_SHAFT_FILL and max(fill[0], fill[3]) < CUE_SHAFT_FILL:
             cue |= matches[:, k]
     return cue
 
