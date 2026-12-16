@@ -141,8 +141,9 @@ so its track looks as far as the fastest ball rolls (10 m/s, a hard break). When
 several tracks, the closest pairs go first, and a ball of a different colour counts as further away. So at a
 collision the cue ball keeps its own track even when it stops where the object ball was. A ball hidden for up
 to half a second (under an arm, two balls touching) carries on with its track. One hidden for longer starts a
-new track. A ball gets a trail once it has rolled a ball's width, so balls that stay put and the jitter of
-finding them get none.
+new track. A trail needs three advances in the same general direction as the first, with the ball at
+least one ball width from the start of that run. Slow rolls can accumulate an advance across several
+frames. This filters out single jumps and cycles between nearby detected centres on a stationary ball.
 
 The live app labels the cue ball when the same track is clearly the whitest ball for three consecutive
 frames. A tentative label can move to another track after three frames of much stronger evidence.
