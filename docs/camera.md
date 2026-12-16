@@ -47,7 +47,7 @@ To find the values, start with the room lit as usual and the lamp on. Try exposu
 cloth is evenly lit with no white patches on the balls, then a white balance that makes the cue ball look white,
 and only then add gain if the picture is too dark. Include the existing crop and straightening options
 when updating the app task. For example, add the controls to
-`-ExtraArgs '--crop 460,290,1040,740 --straighten --exposure -6 --white-balance 4000'`.
+`-ExtraArgs '--crop 469,300,1002,722 --straighten --exposure -6 --white-balance 4000'`.
 Pass the other current task options again too. If the new settings change the look of the cloth
 permanently, [relearn the empty table](deployment.md#what-is-where-on-the-pc).
 
@@ -62,8 +62,9 @@ Measured with stage 1's `replay.py`, 1080p at 30 fps with a 10 s replay: about 2
 ## Straightening the fisheye curve
 `--straighten` takes the curve out, so the cushions come out straight instead of bowed. Keep `--crop` as it
 was, in the camera's own pixels: the straightened picture shows the cropped part, out to the middle of each
-side of the crop (its corners show a little more of the floor). The table PC runs with
-`--crop 460,290,1040,740 --straighten`.
+side of the crop (its corners show a little more of the floor). For the office table, use
+`--crop 469,300,1002,722 --straighten` to trim the floor and keep all six pockets in view.
+Changing the crop makes the app learn the table again at startup, so clear the balls before restarting.
 
 - The lens model: an "equidistant" fisheye, 498 pixels per radian, centred at **966.7, 603.7** in the
   1920x1080 image. The centre is not the middle of the image: it sits about 60 px lower. Fitted on
@@ -80,6 +81,6 @@ side of the crop (its corners show a little more of the floor). The table PC run
 - `--straighten 0.7` keeps a little of the curve. The edges are then stretched less, so balls near the
   cushions stay rounder and sharper. `1` (the default) makes straight lines straight.
 - It costs about 5 ms a frame (1080p camera, the crop above), and the straightened picture is larger
-  (about 1600x930), so JPEG takes a few ms more.
+  (about 1570x900), so JPEG takes a few ms more.
 
 See [Comparing fisheye detection](detection-comparison.md) for the offline detection and colour benchmark.
