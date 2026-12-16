@@ -36,10 +36,11 @@ class GameRecorder:
         self._thread: threading.Thread | None = None
         self._id: str | None = None
         self._saving = False
+        self._show_replay_trails = True
         self._error: str | None = None
         self._last_frame = 0.0
 
-    def start(self) -> bool:
+    def start(self, *, show_replay_trails: bool = True) -> bool:
         with self._changed:
             if self._thread is not None:
                 return False
@@ -48,6 +49,7 @@ class GameRecorder:
                 raise OSError(errno.ENOSPC, LOW_DISK_SPACE)
             self._id = str(time.time_ns())
             self._saving = False
+            self._show_replay_trails = show_replay_trails
             self._error = None
             self._last_frame = time.monotonic()
             self._thread = threading.Thread(target=self._write, args=(self._id,), name="game-recorder")
@@ -88,7 +90,16 @@ class GameRecorder:
 
     def status(self) -> dict:
         with self._changed:
-            return {"active": self._id, "saving": self._saving, "error": self._error}
+            return {
+                "active": self._id,
+                "saving": self._saving,
+                "error": self._error,
+                "show_replay_trails": self._show_replay_trails,
+            }
+
+    def hides_replay_trails(self) -> bool:
+        with self._changed:
+            return self._id is not None and not self._saving and not self._show_replay_trails
 
     def recordings(self) -> list[dict]:
         files = []
