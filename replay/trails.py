@@ -25,9 +25,9 @@ weight than whiteness on the labeled track. A cue ball out of sight keeps its tr
 no live label until a plausible match returns. Replays snapshot the cue identity at playback start.
 
 While a shot is replayed, every picture gets the tracks from the clip's start up to its own moment drawn
-over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail. The cue ball's
-trail is white, the others' orange. Callers without live cue tracking use the clip-based colour and
-first-motion heuristic in `mark_cue_ball`.
+over it (`paths`, `draw`). A trail needs several consistent steps spanning at least `MOVED` ball widths.
+The cue ball's trail is white, the others' orange. Callers without live cue tracking use the clip-based
+colour and first-motion heuristic in `mark_cue_ball`.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ import bisect
 import itertools
 import threading
 from dataclasses import dataclass, field, replace
+from math import hypot
 
 import cv2
 import numpy as np
@@ -49,6 +50,7 @@ STREAK = 0.5  # ball widths a streak counts as further away than a ball, when pa
 ALONG = 1.0  # ball widths a ball lost may be from the line of a streak that goes on with its track
 HIT = 0.1  # seconds a ball may have been lost for its track to go on with a streak on its line
 MOVED = 1.0  # ball widths a ball must roll to get a trail
+MOTION_STEPS = 3  # successive advances before a track's displacement counts as a roll
 WHITE_LEAST = 0.4  # the cue ball is at least this white (see Balls.whiteness)
 WHITE_MARGIN = 0.1  # how much less white than the whitest ball the cue ball, or a piece of its track, may be
 CUE_SEED_WHITE = 0.50  # whiteness includes brightness as well as saturation
@@ -121,7 +123,38 @@ class Path:
     whiteness: float
     cue: bool = False
     track: int = 0  # which track it comes from, the same for every picture of a replay
-    rolled: float = 0.0  # when it had first rolled `MOVED` ball widths from where it was at `start`
+    rolled: float = 0.0  # when the first confirmed roll reached `MOVED` ball widths
+
+
+def _roll_point(points: np.ndarray, distance: float) -> int | None:
+    """Find the first ball-width advance backed by several movements in the same general direction."""
+    if len(points) <= MOTION_STEPS or hypot(*np.ptp(points, axis=0)) < distance:
+        return None
+
+    step_distance = distance / (2 * MOTION_STEPS)  # Leave room for short rolls with unequal steps.
+    origin_x, origin_y = previous_x, previous_y = points[0]
+    heading_x = heading_y = 0.0
+    steps = 0
+    crossed: int | None = None
+    for i, (x, y) in enumerate(points[1:], 1):
+        dx, dy = x - previous_x, y - previous_y
+        # A slow ball can accumulate a step over several samples. Compare each step with the
+        # run's initial heading so a loop of nearby centres cannot turn a little at a time.
+        if hypot(dx, dy) >= step_distance:
+            if dx * heading_x + dy * heading_y <= 0:
+                origin_x, origin_y = previous_x, previous_y
+                heading_x, heading_y = dx, dy
+                steps, crossed = 0, None
+            steps += 1
+            previous_x, previous_y = x, y
+        if hypot(x - origin_x, y - origin_y) < distance:
+            crossed = None
+            continue
+        if crossed is None:
+            crossed = i
+        if steps >= MOTION_STEPS:
+            return crossed
+    return None
 
 
 class Trails:
@@ -321,7 +354,7 @@ class Trails:
         *,
         cue_tracks: frozenset[int] | None = None,
     ) -> list[Path]:
-        """The trails from `start` to `end`: the balls that rolled at least `MOVED` ball widths, cue ball
+        """The trails from `start` to `end` for confirmed rolls, cue ball
         last (so it is drawn on top). With live cue tracking, the tracks carry their cue identity.
         For the clip-based heuristic, `whole` fixes the cue decision across the replay (#44)."""
         if self.track_cue:
@@ -358,10 +391,8 @@ class Trails:
                     parts.append((np.array(track.points[first:after]), times, track.whiteness, track.number))
         paths = []
         for points, times, white, track in parts:
-            away = np.linalg.norm(points - points[0], axis=1) >= MOVED * width
-            if away.any():
-                rolled = times[int(away.argmax())]
-                paths.append(Path(points, times[0], times[-1], white, track=track, rolled=rolled))
+            if (rolled := _roll_point(points, MOVED * width)) is not None:
+                paths.append(Path(points, times[0], times[-1], white, track=track, rolled=times[rolled]))
         return paths, max((white for _, _, white, _ in parts), default=0.0)
 
     def draw(self, frame: Frame, paths: list[Path]) -> Frame:

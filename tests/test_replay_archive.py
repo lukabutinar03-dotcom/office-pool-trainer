@@ -238,6 +238,8 @@ def test_post_roll_is_captured_while_an_earlier_replay_is_writing(tmp_path, monk
         table.add_frame(first)
         trails.add(now, Balls(np.array([[8, 16]]), 3, np.array([0.85]), 32))
         archive.record(Clip(2, 1, 2), 1.5)
+        trails.add(1.08, Balls(np.array([[13, 16]]), 3, np.array([0.85]), 32))
+        trails.add(1.16, Balls(np.array([[18, 16]]), 3, np.array([0.85]), 32))
         now = 1.25
         trails.add(now, Balls(np.array([[24, 16]]), 3, np.array([0.85]), 32))
         now = 2.0

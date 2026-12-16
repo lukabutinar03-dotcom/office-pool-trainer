@@ -73,6 +73,44 @@ def test_a_trail_runs_from_the_clips_start_to_the_moment_shown():
     assert len(trails.paths(0.0, end)[0].points) == 60
 
 
+@pytest.mark.parametrize("positions", [[440, 446, 453, 446] * 8, [453] + [440] * 30, [440] * 30 + [453]])
+def test_stationary_stripe_has_no_trail_when_its_detected_centre_jumps(positions):
+    trails = Trails(track_cue=True)
+    for i, x in enumerate(positions):
+        t = i / FPS
+        trails.add(t, balls((100 + 5 * i, 150, 0.9), (x, 218, 0.3)))
+        assert all(path.points[0, 1] == pytest.approx(150 / PICTURE) for path in trails.paths(0, t))
+    (cue,) = trails.paths(0, t)
+    assert cue.cue and len(cue.points) == len(positions)
+
+
+def test_a_slow_roll_confirms_motion_across_several_frames():
+    trails = Trails()
+    end = play(trails, [balls((200 + i, 218, 0.2)) for i in range(20)])
+    assert trails.paths(0, 10 / FPS) == []
+    (path,) = trails.paths(0, end)
+    assert len(path.points) == 20
+
+
+def test_a_short_roll_gets_a_trail_when_it_slows_to_a_stop():
+    trails = Trails()
+    positions = [200] * 10 + [203, 206, 208, 210, 211, 212, 213] + [213] * 20
+    end = play(trails, [balls((x, 218, 0.3)) for x in positions])
+    assert trails.paths(0, 14 / FPS) == []
+    assert trails.paths(0, 16 / FPS)
+    (path,) = trails.paths(0, end)
+    assert path.points[:, 0] == pytest.approx(np.array(positions) / PICTURE)
+
+
+def test_stationary_stripe_has_no_trail_when_its_detected_centre_cycles_in_two_dimensions():
+    trails = Trails(track_cue=True)
+    centres = [(440, 218), (448, 218), (450, 226), (442, 229)]
+    for i, (x, y) in enumerate(centres * 8):
+        t = i / FPS
+        trails.add(t, balls((x, y, 0.3)))
+        assert trails.paths(0, t) == []
+
+
 def test_a_ball_hidden_for_a_moment_keeps_its_trail():
     trails = Trails()
     frames = [balls((100 + 5 * i, 200, 0.85), (300, 300, 0.2)) for i in range(60)]
