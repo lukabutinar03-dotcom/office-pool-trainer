@@ -131,26 +131,29 @@ def _roll_point(points: np.ndarray, distance: float) -> int | None:
     if len(points) <= MOTION_STEPS or hypot(*np.ptp(points, axis=0)) < distance:
         return None
 
-    step_distance = distance / MOTION_STEPS
+    step_distance = distance / (2 * MOTION_STEPS)  # Leave room for short rolls with unequal steps.
     origin_x, origin_y = previous_x, previous_y = points[0]
-    last_dx = last_dy = 0.0
+    heading_x = heading_y = 0.0
     steps = 0
     crossed: int | None = None
     for i, (x, y) in enumerate(points[1:], 1):
         dx, dy = x - previous_x, y - previous_y
-        if hypot(dx, dy) < step_distance:
-            continue  # Let a slow ball accumulate an advance across several camera frames.
-        if dx * last_dx + dy * last_dy <= 0:
-            # A stripe can alternate between several detected centres without changing position.
-            origin_x, origin_y = previous_x, previous_y
-            steps, crossed = 0, None
-        steps += 1
-        if crossed is None and hypot(x - origin_x, y - origin_y) >= distance:
+        # A slow ball can accumulate a step over several samples. Compare each step with the
+        # run's initial heading so a loop of nearby centres cannot turn a little at a time.
+        if hypot(dx, dy) >= step_distance:
+            if dx * heading_x + dy * heading_y <= 0:
+                origin_x, origin_y = previous_x, previous_y
+                heading_x, heading_y = dx, dy
+                steps, crossed = 0, None
+            steps += 1
+            previous_x, previous_y = x, y
+        if hypot(x - origin_x, y - origin_y) < distance:
+            crossed = None
+            continue
+        if crossed is None:
             crossed = i
-        if steps >= MOTION_STEPS and crossed is not None:
+        if steps >= MOTION_STEPS:
             return crossed
-        previous_x, previous_y = x, y
-        last_dx, last_dy = dx, dy
     return None
 
 
