@@ -105,6 +105,25 @@ body {
 
 .caption:empty { display: none; }
 
+#game-recording-indicator { left: auto; right: 2vh; color: var(--danger); }
+
+#game-recordings {
+  width: min(94vw, 36rem);
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  color: var(--text-strong);
+  font-size: 1.15rem;
+}
+
+#game-recordings::backdrop { background: rgb(0 0 0 / 0.65); }
+#game-recordings form { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#game-recordings ul { display: grid; gap: 0.5rem; padding-inline-start: 1.4rem; }
+#game-recordings a { color: var(--focus); }
+#game-recordings button { font: inherit; }
+
 .message {
   position: absolute;
   inset: 0;

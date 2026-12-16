@@ -29,7 +29,9 @@ from logging.handlers import RotatingFileHandler  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import uvicorn  # noqa: E402
+from frames import Frame  # noqa: E402
 from game_kinds import KINDS  # noqa: E402
+from game_recording import GameRecorder  # noqa: E402
 from games import Table  # noqa: E402
 from options import (  # noqa: E402
     add_camera_options,
@@ -167,7 +169,13 @@ def main() -> None:
     shot, clip = shot_settings(args)
     locked = TableLock(shot, Path(args.data) / TABLE_FILE, table_camera_key(args))
     shots = ShotReplay(ShotDetector(shot, locked), clip, history=args.history, trails=not args.no_trails)
-    table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
+    recorder = GameRecorder(Path(args.data) / "game-recordings")
+
+    def on_table_frame(timestamp: float, frame: Frame) -> None:
+        recorder.add_frame(timestamp, frame)
+        shots.on_frame(timestamp, frame)
+
+    table, stroke = make_feeds(args, history=args.history, on_table_frame=on_table_frame)
     store = Store(Path(args.data) / DB_NAME)
     games = Table(store, shots, default_kind=args.game)
     remote = remote_url(args.host, args.port, args.remote_url)
@@ -178,7 +186,7 @@ def main() -> None:
     )  # fmt: skip
     app = create_app(
         table, stroke, fps=args.fps, jpeg_quality=quality, shots=shots, games=games,
-        remote_url=remote, sounds=Path(args.sounds), archive=archive,
+        remote_url=remote, sounds=Path(args.sounds), archive=archive, recorder=recorder,
     )  # fmt: skip
     shown_host = "localhost" if args.host in ("127.0.0.1", ANY_HOST) else args.host
     log.info("Screen at http://%s:%d/screen   Keys: %s", shown_host, args.port, KEYS)
@@ -200,6 +208,7 @@ def main() -> None:
             timeout_graceful_shutdown=2,
         )
     finally:
+        recorder.close()
         archive.close()
         store.close()
 
