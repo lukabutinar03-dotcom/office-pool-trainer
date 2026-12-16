@@ -1,0 +1,55 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../../replay/static/game-recordings.js'), 'utf8');
+
+async function testClickDuringRefresh(initial, updated, label, expectedPost) {
+  const button = { addEventListener(_, handler) { this.click = handler; } };
+  const dialogContent = { '#record-game': button, '[role=status]': {}, ul: {} };
+  const elements = {
+    '#open-game-recordings': { addEventListener() {} },
+    '#game-recordings': { open: true, querySelector: (selector) => dialogContent[selector] },
+    '#game-recording-indicator': {},
+  };
+  const response = (active) => ({ ok: true, json: async () => ({ active, saving: false }) });
+  const posts = [];
+  let poll;
+  let releaseRefresh;
+  let requests = 0;
+  vm.runInNewContext(source, {
+    document: { querySelector: (selector) => elements[selector] },
+    setInterval: (callback) => { poll = callback; },
+    fetch: async (url, options) => {
+      if (options.method === 'POST') {
+        posts.push(url);
+        return response(null);
+      }
+      requests += 1;
+      if (requests === 1) return response(initial);
+      if (requests === 2) return new Promise((resolve) => { releaseRefresh = resolve; });
+      return response(updated);
+    },
+  });
+  await new Promise(setImmediate);
+  assert.equal(button.textContent, label);
+  poll();
+  const pendingClick = button.click();
+  releaseRefresh(response(updated));
+  await pendingClick;
+  assert.deepEqual(posts, expectedPost ? [`/api/game-recordings/${expectedPost}`] : []);
+}
+
+(async () => {
+  await testClickDuringRefresh('game-1', null, 'Stop recording');
+  await testClickDuringRefresh('game-1', 'game-2', 'Stop recording');
+  await testClickDuringRefresh(null, 'game-2', 'Start recording');
+  await testClickDuringRefresh('game-1', 'game-1', 'Stop recording', 'game-1/stop');
+  await testClickDuringRefresh(null, null, 'Start recording', 'start');
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import re
 import threading
@@ -9,6 +10,7 @@ import time
 from collections import deque
 from fractions import Fraction
 from pathlib import Path
+from shutil import disk_usage
 
 import av
 import cv2
@@ -16,7 +18,12 @@ from frames import Frame
 
 log = logging.getLogger(__name__)
 CAMERA_TIMEOUT = 2.0
+CAMERA_LOST = "The table camera stopped delivering frames."
 MAX_PENDING_FRAMES = 16
+MIN_FREE_BYTES = 1024**3  # Leave room for scores and saved replays on the same volume.
+FINALIZE_HEADROOM_BYTES = 64 * 1024**2  # Allow for buffered video packets and MP4 finalization.
+LOW_DISK_SPACE = "Free up disk space to record games."
+DISK_SPACE_INTERRUPTED = "Game recording stopped because disk space is low."
 TIME_BASE = Fraction(1, 1000)
 RECORDING_NAME = re.compile(r"game-(\d{19})(-partial)?\.mp4")
 
@@ -37,6 +44,8 @@ class GameRecorder:
             if self._thread is not None:
                 return False
             self.directory.mkdir(parents=True, exist_ok=True)
+            if not self._has_disk_space():
+                raise OSError(errno.ENOSPC, LOW_DISK_SPACE)
             self._id = str(time.time_ns())
             self._saving = False
             self._error = None
@@ -45,13 +54,15 @@ class GameRecorder:
             self._thread.start()
             return True
 
-    def stop(self, recording_id: str) -> bool:
+    def stop(self, recording_id: str, *, camera_connected: bool) -> bool:
         with self._changed:
             if recording_id != self._id:
                 return False
             if not self._saving:
-                self._finish_if_camera_lost(time.monotonic())
-                self._finish()
+                if not camera_connected:
+                    self._finish(CAMERA_LOST)
+                elif not self._finish_if_camera_lost(time.monotonic()):
+                    self._finish()
             return True
 
     def close(self) -> None:
@@ -96,6 +107,9 @@ class GameRecorder:
         path = self.directory / name
         return path if RECORDING_NAME.fullmatch(name) and path.is_file() else None
 
+    def _has_disk_space(self) -> bool:
+        return disk_usage(self.directory).free >= MIN_FREE_BYTES + FINALIZE_HEADROOM_BYTES
+
     def _finish(self, error: str | None = None) -> None:
         self._saving = True
         if error is not None:
@@ -106,7 +120,7 @@ class GameRecorder:
     def _finish_if_camera_lost(self, now: float) -> bool:
         if now - self._last_frame < CAMERA_TIMEOUT:
             return False
-        self._finish("The table camera stopped delivering frames.")
+        self._finish(CAMERA_LOST)
         return True
 
     def _next_frame(self) -> tuple[float, Frame] | None:
@@ -114,7 +128,7 @@ class GameRecorder:
             # Use capture time so the encoder cannot hide a camera outage by draining a backlog.
             timeout = max(0.0, self._last_frame + CAMERA_TIMEOUT - time.monotonic())
             if not self._changed.wait_for(lambda: self._frames or self._saving, timeout):
-                self._finish("The table camera stopped delivering frames.")
+                self._finish(CAMERA_LOST)
             return self._frames.popleft() if self._frames else None
 
     def _write(self, recording_id: str) -> None:
@@ -124,6 +138,10 @@ class GameRecorder:
             if first is None:
                 with self._changed:
                     self._error = self._error or "The recording ended before the first camera frame."
+                return
+            if not self._has_disk_space():
+                with self._changed:
+                    self._finish(DISK_SPACE_INTERRUPTED)
                 return
             self._encode(path, first)
             suffix = "-partial.mp4" if self._error else ".mp4"
@@ -165,5 +183,9 @@ class GameRecorder:
                 frame.pts = pts
                 frame.time_base = TIME_BASE
                 output.mux(video.encode(frame))
+                if not self._has_disk_space():
+                    with self._changed:
+                        self._finish(DISK_SPACE_INTERRUPTED)
+                    break
                 item = self._next_frame()
             output.mux(video.encode())

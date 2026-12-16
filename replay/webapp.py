@@ -22,6 +22,7 @@ them.
 from __future__ import annotations
 
 import asyncio
+import errno
 import io
 import time
 import uuid
@@ -35,7 +36,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg, decode
 from game_kinds import GAME_KINDS
-from game_recording import GameRecorder
+from game_recording import LOW_DISK_SPACE, GameRecorder
 from games import Table
 from layout import CueIdentity, table_layout
 from replay_archive import ReplayArchive, SavedReplay
@@ -401,13 +402,15 @@ def create_app(
             if not recording.start():
                 raise HTTPException(409, "A game recording is already in progress.")
         except OSError as error:
+            if error.errno == errno.ENOSPC:
+                raise HTTPException(507, LOW_DISK_SPACE) from error
             raise HTTPException(500, "Could not open the game recordings folder.") from error
         return recording.status()
 
     @app.post("/api/game-recordings/{recording_id}/stop")
     def stop_game_recording(recording_id: str, request: Request) -> dict:
         recording = local_recordings(request)
-        if not recording.stop(recording_id):
+        if not recording.stop(recording_id, camera_connected=table.live_item() is not None):
             raise HTTPException(409, "That game recording has already ended.")
         return recording.status()
 

@@ -67,13 +67,15 @@
   });
 
   toggle.addEventListener("click", async () => {
-    if (changing || !state) return;
+    if (changing || !state || state.saving) return;
+    const active = state.active;
     changing = true;
     toggle.disabled = true;
     commandError = "";
-    await checking;
     try {
-      const action = state.active ? `${state.active}/stop` : "start";
+      await checking;
+      if (unavailable || state.saving || state.active !== active) return;
+      const action = active ? `${active}/stop` : "start";
       const response = await fetch(`${endpoint}/${action}`, {
         method: "POST",
         headers: { "X-Screen-Control": "1" },
