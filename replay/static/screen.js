@@ -908,7 +908,7 @@ document.addEventListener("pointerdown", showPointer);
 const KEYS = { a: "shots", d: "delay", l: "live", v: "virtual", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
-  if (savedDialog.open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (savedDialog.open || $("#game-recordings")?.open || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === " " && event.target instanceof HTMLButtonElement) return;
   const key = event.key.toLowerCase();
   if (key in KEYS) {

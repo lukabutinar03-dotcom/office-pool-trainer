@@ -206,6 +206,14 @@ when available. The app saves detected shots automatically when it has footage. 
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
+On the table PC, open **Game recordings** and choose **Start recording** before the break. Choose
+**Stop recording** after the last shot, then **Download MP4**. The overhead camera records continuously
+while the indicator is on, including between shots and during unscored games. Recordings stay in
+`game-recordings` inside the data folder. If the camera stops delivering frames or disk space runs
+low, the app ends the recording and labels any saved footage as partial. Recording requires at least
+1 GiB of free space for scores and saved replays, plus 64 MiB to finish the MP4. Download recordings
+before removing them from `game-recordings` to free up space.
+
 The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
 takes it for. Pool balls are drawn slightly larger than snooker balls to leave room for their numbers and
 stripes. Missing balls wait in a tray under the table, and unidentified balls get a "?". Set the balls up

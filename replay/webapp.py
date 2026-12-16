@@ -22,6 +22,7 @@ them.
 from __future__ import annotations
 
 import asyncio
+import errno
 import io
 import time
 import uuid
@@ -35,6 +36,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg, decode
 from game_kinds import GAME_KINDS
+from game_recording import LOW_DISK_SPACE, GameRecorder
 from games import Table
 from layout import CueIdentity, table_layout
 from replay_archive import ReplayArchive, SavedReplay
@@ -202,6 +204,7 @@ def create_app(
     wait_longest: float = WAIT_LONGEST,
     sounds: Path | None = None,
     archive: ReplayArchive | None = None,
+    recorder: GameRecorder | None = None,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops.
 
@@ -372,6 +375,51 @@ def create_app(
     def play_saved_replay(replay_id: int) -> dict:
         shots.play_saved(load_saved_replay(replay_id))
         return {"replaying": True}
+
+    def local_recordings(request: Request) -> GameRecorder:
+        if request.client is None or request.client.host not in LOCAL_HOSTS:
+            raise HTTPException(403, "Game recordings are available on the table PC.")
+        if request.method == "POST" and request.headers.get(CONTROL_HEADER) != "1":
+            raise HTTPException(403, f"missing {CONTROL_HEADER} header")
+        if recorder is None:
+            raise HTTPException(404, "Game recording is unavailable.")
+        return recorder
+
+    @app.get("/api/game-recordings")
+    def game_recordings(request: Request, include_files: bool = True) -> dict:
+        recording = local_recordings(request)
+        state = recording.status()
+        if include_files:
+            state["recordings"] = recording.recordings()
+        return state
+
+    @app.post("/api/game-recordings/start")
+    def start_game_recording(request: Request) -> dict:
+        recording = local_recordings(request)
+        if table.live_item() is None:
+            raise HTTPException(409, "Wait for the table camera to reconnect.")
+        try:
+            if not recording.start():
+                raise HTTPException(409, "A game recording is already in progress.")
+        except OSError as error:
+            if error.errno == errno.ENOSPC:
+                raise HTTPException(507, LOW_DISK_SPACE) from error
+            raise HTTPException(500, "Could not open the game recordings folder.") from error
+        return recording.status()
+
+    @app.post("/api/game-recordings/{recording_id}/stop")
+    def stop_game_recording(recording_id: str, request: Request) -> dict:
+        recording = local_recordings(request)
+        if not recording.stop(recording_id, camera_connected=table.live_item() is not None):
+            raise HTTPException(409, "That game recording has already ended.")
+        return recording.status()
+
+    @app.get("/api/game-recordings/{name}")
+    def export_game_recording(name: str, request: Request) -> FileResponse:
+        path = local_recordings(request).download(name)
+        if path is None:
+            raise HTTPException(404, "This recording is unavailable.")
+        return FileResponse(path, filename=path.name, media_type="video/mp4")
 
     @app.post("/api/window/{action}")
     def window_action(action: str, request: Request) -> dict:

@@ -1,12 +1,18 @@
 import asyncio
 import threading
 import time
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
+import av
+import game_recording
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from frames import as_jpeg, decode
+from game_recording import GameRecorder
 from games import Table
 from options import shot_settings
 from shot_replay import ShotReplay
@@ -361,6 +367,125 @@ class FakeWindow:
 
 LOCAL = ("127.0.0.1", 50000)
 CONTROL = {"X-Screen-Control": "1"}
+
+
+def test_game_export_keeps_footage_without_detected_shots(tmp_path):
+    table = FakeFeed("table")
+    shots = ShotReplay()
+    recorder = GameRecorder(tmp_path)
+    endpoint = "/api/game-recordings"
+    headers = {"X-Screen-Control": "1"}
+    with TestClient(create_app(table, shots=shots, recorder=recorder), client=LOCAL) as client:
+        assert client.post(f"{endpoint}/start", headers=headers).status_code == 409
+        image = np.zeros((48, 64, 3), dtype=np.uint8)
+        table.live = as_jpeg(image)
+        assert client.post(f"{endpoint}/start").status_code == 403
+        started = client.post(f"{endpoint}/start", headers=headers).json()["active"]
+        assert client.post(f"{endpoint}/start", headers=headers).status_code == 409
+        assert client.get(endpoint).json()["recordings"] == []
+        assert client.get(f"{endpoint}/game-{started}.mp4").status_code == 404
+
+        now = time.monotonic()
+        for offset, brightness in [(0, 0), (0.25, 100), (0.75, 200)]:
+            recorder.add_frame(now + offset, np.full_like(image, brightness))
+
+        assert not shots.status(now)["replay"]
+        assert client.post(f"{endpoint}/{started}/stop", headers=headers).status_code == 200
+        recorder.close()
+        saved = client.get(endpoint).json()
+        assert saved["active"] is None and saved["error"] is None
+        (recording,) = saved["recordings"]
+        assert recording["name"] == f"game-{started}.mp4"
+        assert not recording["partial"]
+        response = client.get(f"{endpoint}/{recording['name']}")
+        assert response.status_code == 200 and response.headers["content-type"] == "video/mp4"
+        assert "attachment" in response.headers["content-disposition"]
+        with av.open(BytesIO(response.content)) as video:
+            frames = list(video.decode(video=0))
+        assert [frame.time for frame in frames] == pytest.approx([0, 0.25, 0.75])
+        assert [frame.to_ndarray(format="bgr24").mean() for frame in frames] == pytest.approx(
+            [0, 100, 200], abs=5
+        )
+
+    assert GameRecorder(tmp_path).recordings() == [recording]
+    with TestClient(create_app(table, recorder=recorder), client=("192.0.2.1", 50000)) as remote:
+        assert remote.get(endpoint).status_code == 403
+        assert remote.post(f"{endpoint}/start", headers=headers).status_code == 403
+        assert remote.get(f"{endpoint}/{recording['name']}").status_code == 403
+
+
+def test_game_recording_labels_a_camera_gap_as_partial(tmp_path):
+    recorder = GameRecorder(tmp_path)
+    assert recorder.start()
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    now = time.monotonic()
+    recorder.add_frame(now, frame)
+    recorder.add_frame(now + 3, frame)  # Simulate the camera returning after a gap.
+    recorder.close()
+
+    assert "camera stopped" in recorder.status()["error"]
+    (recording,) = recorder.recordings()
+    assert recording["partial"]
+    with av.open(str(recorder.download(recording["name"]))) as video:
+        assert len(list(video.decode(video=0))) == 1
+
+
+def test_stopping_after_camera_disconnect_saves_a_partial_recording(tmp_path):
+    table = FakeFeed("table")
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    table.live = as_jpeg(frame)
+    recorder = GameRecorder(tmp_path)
+    endpoint = "/api/game-recordings"
+    with TestClient(create_app(table, recorder=recorder), client=LOCAL) as client:
+        started = client.post(f"{endpoint}/start", headers=CONTROL).json()["active"]
+        recorder.add_frame(time.monotonic(), frame)
+        table.live = None
+
+        assert client.post(f"{endpoint}/{started}/stop", headers=CONTROL).status_code == 200
+        recorder.close()
+        saved = client.get(endpoint).json()
+        assert "camera stopped" in saved["error"]
+        (recording,) = saved["recordings"]
+        assert recording["name"] == f"game-{started}-partial.mp4"
+        assert recording["partial"]
+
+
+def test_low_disk_space_blocks_recording_and_preserves_partial_footage(tmp_path, monkeypatch):
+    table = FakeFeed("table")
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    table.live = as_jpeg(frame)
+    recorder = GameRecorder(tmp_path)
+    endpoint = "/api/game-recordings"
+    available = SimpleNamespace(free=game_recording.MIN_FREE_BYTES + game_recording.FINALIZE_HEADROOM_BYTES)
+    reserve = SimpleNamespace(free=game_recording.MIN_FREE_BYTES)
+    disk_usage = Mock(side_effect=[reserve, available, available, reserve, reserve])
+    monkeypatch.setattr(game_recording, "disk_usage", disk_usage)
+
+    with TestClient(create_app(table, recorder=recorder), client=LOCAL) as client:
+        response = client.post(f"{endpoint}/start", headers=CONTROL)
+        assert response.status_code == 507
+        assert "Free up disk space" in response.json()["detail"]
+        assert recorder.status()["active"] is None
+
+        started = client.post(f"{endpoint}/start", headers=CONTROL).json()["active"]
+        recorder.add_frame(time.monotonic(), frame)
+        deadline = time.monotonic() + 2
+        while recorder.status()["active"] is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        finished = recorder.status()
+        recorder.close()
+        assert finished["active"] is None
+        saved = client.get(endpoint).json()
+        assert "disk space is low" in saved["error"]
+        (recording,) = saved["recordings"]
+        assert recording["name"] == f"game-{started}-partial.mp4"
+        assert recording["partial"]
+        response = client.get(f"{endpoint}/{recording['name']}")
+        with av.open(BytesIO(response.content)) as video:
+            assert len(list(video.decode(video=0))) == 1
+
+        assert client.post(f"{endpoint}/start", headers=CONTROL).status_code == 507
+        assert client.get(endpoint).json()["recordings"] == [recording]
 
 
 @pytest.mark.parametrize("action", ["minimise", "close"])
