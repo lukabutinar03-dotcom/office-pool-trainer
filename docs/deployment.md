@@ -57,7 +57,7 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    ```
    (Get-ScheduledTask OfficePoolTrainer).Actions.Arguments
    ```
-   The table PC runs with `-Camera 0 -ExtraArgs '--crop 460,290,1040,740 --straighten'`
+   For the office table, use `-Camera 0 -ExtraArgs '--crop 469,300,1002,722 --straighten'`
    (see [camera.md](camera.md)); the script adds `--data` and `--host 0.0.0.0` itself.
 
    The script also adds the Windows Firewall rule that lets phones reach the remote (see
