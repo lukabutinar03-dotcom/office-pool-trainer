@@ -369,6 +369,46 @@ LOCAL = ("127.0.0.1", 50000)
 CONTROL = {"X-Screen-Control": "1"}
 
 
+def test_recording_can_hide_trails_without_changing_the_replayed_frame(tmp_path, monkeypatch):
+    table, clock = FakeFeed("table"), Clock()
+    shots = ShotReplay(clock=clock)
+    recorder = GameRecorder(tmp_path)
+    table.live = b"live"
+    clip = shots.add(Shot(10.0, 12.0), now=13.5)
+    clock.now = 13.5
+    table.history = {clip.start: b"first shot frame", clip.start + 1: b"second shot frame"}
+    draw = Mock(return_value=b"frame with trails")
+    monkeypatch.setattr(shots, "with_trails", draw)
+    app = create_app(table, clock=clock, shots=shots, recorder=recorder)
+    route = next(r for r in app.routes if getattr(r, "path", "") == "/stream/{name}/{view}")
+    stream = route.endpoint("table", "shot").body_iterator
+
+    async def frames():
+        assert await anext(stream) == mjpeg_part(b"frame with trails")
+        endpoint = "/api/game-recordings"
+        with TestClient(app, client=LOCAL) as client:
+            response = client.post(f"{endpoint}/start?show_replay_trails=false", headers=CONTROL)
+            assert response.status_code == 200
+            state = response.json()
+            try:
+                assert client.get(endpoint).json()["show_replay_trails"] is False
+                assert client.post(f"{endpoint}/start", headers=CONTROL).status_code == 409
+                clock.now += 1
+                assert await anext(stream) == mjpeg_part(b"second shot frame")
+                draw.assert_called_once_with(b"first shot frame", (clip.start, clip.start))
+            finally:
+                client.post(f"{endpoint}/{state['active']}/stop", headers=CONTROL)
+                recorder.close()
+
+        clock.now += 1
+        table.history[clip.start + 2] = b"third shot frame"
+        assert await anext(stream) == mjpeg_part(b"frame with trails")
+        draw.assert_called_with(b"third shot frame", (clip.start, clip.start + 2))
+        await stream.aclose()
+
+    asyncio.run(asyncio.wait_for(frames(), timeout=2))
+
+
 def test_game_export_keeps_footage_without_detected_shots(tmp_path):
     table = FakeFeed("table")
     shots = ShotReplay()

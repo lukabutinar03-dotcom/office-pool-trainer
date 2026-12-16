@@ -5,6 +5,7 @@
   const open = document.querySelector("#open-game-recordings");
   const dialog = document.querySelector("#game-recordings");
   const toggle = dialog.querySelector("#record-game");
+  const trails = dialog.querySelector("#record-replay-trails");
   const message = dialog.querySelector("[role=status]");
   const list = dialog.querySelector("ul");
   const indicator = document.querySelector("#game-recording-indicator");
@@ -14,11 +15,18 @@
   let unavailable = false;
   let names = [];
   let commandError = "";
+  let showReplayTrails = trails.checked;
+
+  function renderTrailChoice() {
+    trails.disabled = changing || Boolean(state.active);
+    trails.checked = state.active ? state.show_replay_trails : showReplayTrails;
+  }
 
   function render(next) {
     state = next;
     open.hidden = false;
     toggle.disabled = changing || next.saving;
+    renderTrailChoice();
     toggle.textContent = next.saving ? "Saving…" : next.active ? "Stop recording" : "Start recording";
     message.textContent = commandError || next.error || (next.saving ? "Finishing the MP4…" :
       next.active ? "Recording the table camera." : "Start recording before the break.");
@@ -66,16 +74,19 @@
     refresh();
   });
 
+  trails.addEventListener("change", () => { showReplayTrails = trails.checked; });
+
   toggle.addEventListener("click", async () => {
     if (changing || !state || state.saving) return;
     const active = state.active;
     changing = true;
     toggle.disabled = true;
+    renderTrailChoice();
     commandError = "";
     try {
       await checking;
       if (unavailable || state.saving || state.active !== active) return;
-      const action = active ? `${active}/stop` : "start";
+      const action = active ? `${active}/stop` : `start?show_replay_trails=${showReplayTrails}`;
       const response = await fetch(`${endpoint}/${action}`, {
         method: "POST",
         headers: { "X-Screen-Control": "1" },
@@ -88,6 +99,7 @@
     } finally {
       changing = false;
       toggle.disabled = state.saving;
+      renderTrailChoice();
       refresh();
     }
   });

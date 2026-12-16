@@ -123,6 +123,7 @@ body {
 #game-recordings ul { display: grid; gap: 0.5rem; padding-inline-start: 1.4rem; }
 #game-recordings a { color: var(--focus); }
 #game-recordings button { font: inherit; }
+#game-recordings label { display: block; margin-top: 0.75rem; }
 
 .message {
   position: absolute;

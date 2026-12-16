@@ -121,7 +121,7 @@ def pick_item(feed: StreamFeed, view: str, now: float, shot_time: float | None =
 
 
 def shot_with_trails(
-    feed: StreamFeed, shots: ShotReplay, clock: Callable[[], float]
+    feed: StreamFeed, shots: ShotReplay, clock: Callable[[], float], recorder: GameRecorder | None = None
 ) -> tuple[Callable[[], Item | None], Callable[[Item], Item]]:
     """`next_item` and `finish` for `mjpeg`: the table camera's `shot` view (see `pick_item`) with the balls'
     trails drawn on it. `next_item` remembers which moment of the replay the picture it picked shows, and
@@ -137,6 +137,8 @@ def shot_with_trails(
         return live if old is None else old
 
     def finish(item: Item) -> Item:
+        if recorder is not None and recorder.hides_replay_trails():
+            return item
         return shots.with_trails(item, shown[0])
 
     return next_item, finish
@@ -394,12 +396,12 @@ def create_app(
         return state
 
     @app.post("/api/game-recordings/start")
-    def start_game_recording(request: Request) -> dict:
+    def start_game_recording(request: Request, show_replay_trails: bool = True) -> dict:
         recording = local_recordings(request)
         if table.live_item() is None:
             raise HTTPException(409, "Wait for the table camera to reconnect.")
         try:
-            if not recording.start():
+            if not recording.start(show_replay_trails=show_replay_trails):
                 raise HTTPException(409, "A game recording is already in progress.")
         except OSError as error:
             if error.errno == errno.ENOSPC:
@@ -455,7 +457,7 @@ def create_app(
                 return pick_item(feed, view, now, shots.frame_time(now))
 
             if feed is table and view == "shot" and shots.trails is not None:
-                next_item, finish = shot_with_trails(feed, shots, clock)
+                next_item, finish = shot_with_trails(feed, shots, clock, recorder)
         frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE
