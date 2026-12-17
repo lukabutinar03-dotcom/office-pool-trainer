@@ -91,3 +91,45 @@ def test_failed_copy_is_retried_without_replacing_existing_snapshots(tmp_path, m
         backups.copy_off_pc()
         assert sorted(p.name for p in off_pc.iterdir()) == [day_one, day_two]
         assert (off_pc / day_two).read_bytes() == (backups.folder / day_two).read_bytes()
+
+
+def test_repairs_damaged_local_and_off_pc_snapshots(tmp_path):
+    with closing(Store(tmp_path / DB_NAME)) as store:
+        day = date(2026, 12, 17)
+        name = f"pool-trainer-{day}.sqlite3"
+        backups = ScoreBackups(store.path)
+        off_pc = tmp_path / "off-pc"
+        off_pc.mkdir()
+        backups.copy_config.write_text(str(off_pc), encoding="utf-8")
+        backups.save_today(day)
+        backups.copy_off_pc()
+
+        (backups.folder / name).write_bytes(b"damaged local snapshot")
+        (off_pc / name).write_bytes(b"damaged copy")
+        player = store.add_player("Ana", now=1)
+        backups.save_today(day)
+        backups.copy_off_pc()
+
+        restored = tmp_path / "restored.sqlite3"
+        shutil.copyfile(off_pc / name, restored)
+        with closing(Store(restored)) as recovered:
+            assert recovered.players() == [player]
+
+
+def test_rotation_and_copy_skip_damaged_snapshots(tmp_path):
+    with closing(Store(tmp_path / DB_NAME)) as store:
+        backups = ScoreBackups(store.path)
+        for day in range(1, KEEP):
+            backups.save_today(date(2026, 12, day))
+        damaged = backups.folder / f"pool-trainer-2026-12-{KEEP:02d}.sqlite3"
+        damaged.write_bytes(b"damaged snapshot")
+        backups.save_today(date(2026, 12, KEEP + 1))
+
+        off_pc = tmp_path / "off-pc"
+        off_pc.mkdir()
+        backups.copy_config.write_text(str(off_pc), encoding="utf-8")
+        backups.copy_off_pc()
+
+        assert sorted(p.name for p in off_pc.iterdir()) == [
+            f"pool-trainer-2026-12-{day:02d}.sqlite3" for day in (*range(1, KEEP), KEEP + 1)
+        ]

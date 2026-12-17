@@ -11,8 +11,9 @@ import time
 from collections.abc import Callable
 from contextlib import closing
 from datetime import date
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 
 log = logging.getLogger(__name__)
@@ -30,8 +31,50 @@ def _snapshots(folder: Path) -> list[Path]:
 
 
 def _prune(folder: Path) -> None:
-    for old in _snapshots(folder)[KEEP:]:
-        old.unlink(missing_ok=True)
+    verified = 0
+    for snapshot in _snapshots(folder):
+        if verified == KEEP:
+            snapshot.unlink(missing_ok=True)
+        elif _is_verified(snapshot):
+            verified += 1
+
+
+def _read_only_uri(path: Path) -> str:
+    uri = path.as_uri()
+    if not uri.startswith("file:///"):
+        # Keep a UNC server name in the path. SQLite normally rejects non-local URI authorities.
+        uri = "file:////" + uri.removeprefix("file://")
+    return uri + "?mode=ro"
+
+
+def _integrity_ok(path: Path) -> bool:
+    # Published snapshots are standalone files and are only ever replaced atomically.
+    with closing(sqlite3.connect(_read_only_uri(path) + "&immutable=1", uri=True)) as db:
+        try:
+            return (
+                db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                and db.execute("PRAGMA user_version").fetchone()[0] > 0
+            )
+        except sqlite3.OperationalError:
+            # Retry access and I/O failures instead of treating a snapshot as corrupt.
+            raise
+        except sqlite3.DatabaseError:
+            return False
+
+
+@lru_cache(maxsize=64)
+def _check_snapshot(path: Path, _signature: tuple[int, int, int, int, int]) -> bool:
+    return _integrity_ok(path)
+
+
+def _is_verified(path: Path) -> bool:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return False
+    return S_ISREG(info.st_mode) and _check_snapshot(
+        path, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    )
 
 
 def _publish(destination: Path, write: Callable[[Path], object]) -> None:
@@ -42,13 +85,8 @@ def _publish(destination: Path, write: Callable[[Path], object]) -> None:
         temporary = Path(f.name)
     try:
         write(temporary)
-        # A plain path also works for Windows UNC shares, which SQLite rejects as URI authorities.
-        with closing(sqlite3.connect(temporary)) as db:
-            if (
-                db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
-                or db.execute("PRAGMA user_version").fetchone()[0] == 0
-            ):
-                raise sqlite3.DatabaseError("Score backup failed its integrity check")
+        if not _integrity_ok(temporary):
+            raise sqlite3.DatabaseError("Score backup failed its integrity check")
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)
@@ -87,7 +125,7 @@ class ScoreBackups:
         day = date.today() if day is None else day
         self.folder.mkdir(exist_ok=True)
         snapshot = self.folder / f"pool-trainer-{day.isoformat()}.sqlite3"
-        if not snapshot.is_file():
+        if not _is_verified(snapshot):
             _publish(snapshot, self._snapshot)
             log.info("Saved score backup %s", snapshot.name)
         _prune(self.folder)
@@ -101,7 +139,7 @@ class ScoreBackups:
 
         # A separate read connection includes committed WAL data without taking the scoring lock.
         with (
-            closing(sqlite3.connect(f"{self.source.as_uri()}?mode=ro", uri=True)) as source,
+            closing(sqlite3.connect(_read_only_uri(self.source), uri=True)) as source,
             closing(sqlite3.connect(target)) as backup,
         ):
             source.backup(backup, pages=128, progress=check_progress, sleep=0.1)
@@ -118,13 +156,19 @@ class ScoreBackups:
         if not folder.is_absolute():
             raise ValueError("score-backup-copy.txt must contain an absolute folder path")
         destination = folder.resolve()
-        if destination == self.folder:
+        if destination == self.folder.resolve():
             raise ValueError("The score backup copy needs a separate folder")
-        existing = {path.name for path in _snapshots(destination)}
-        for snapshot in _snapshots(self.folder)[:KEEP]:
+        copied = 0
+        for snapshot in _snapshots(self.folder):
             if self._stop.is_set():
                 return
-            if snapshot.name not in existing:
-                _publish(destination / snapshot.name, partial(shutil.copyfile, snapshot))
+            if copied == KEEP:
+                break
+            if not _is_verified(snapshot):
+                continue
+            target = destination / snapshot.name
+            if not _is_verified(target):
+                _publish(target, partial(shutil.copyfile, snapshot))
                 log.info("Copied score backup %s", snapshot.name)
+            copied += 1
         _prune(destination)

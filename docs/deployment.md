@@ -122,6 +122,10 @@ copied snapshot, and keeps the latest 14 in the copy folder. If the folder goes 
 continue and the app retries the copy. Check `logs\web.log` and confirm that a dated file appears in
 the copy folder. Keep the snapshots private because they contain player names.
 
+Rotation counts verified snapshots. If today's local snapshot is damaged, the app takes a fresh one
+from the live database. If an off-PC copy is damaged, the app replaces it when a verified local
+snapshot for that date is available.
+
 To restore a verified snapshot on the table PC:
 
 1. Stop the `OfficePoolTrainer` task in Task Scheduler and wait until it has stopped. Use the name you
