@@ -65,6 +65,11 @@ MAX_CLUSTER_BALLS = 22  # a full snooker set
 MIN_CLUSTER_COVERAGE = 0.7  # only keep a partial split if most of the patch can be explained by balls
 RACK_ROWS = 5
 RACK_BALLS = RACK_ROWS * (RACK_ROWS + 1) // 2
+# A 9-ball rack with one missed detection can still show a dense, near-touching pack.
+BREAK_MIN_PACK = 8
+BREAK_PACK_RADIUS = 2.6  # ball widths from a ball near the middle of the rack
+BREAK_NEIGHBOUR = 1.4  # ball widths between neighbouring centres
+BREAK_PACK_SHARE = 0.8  # most visible balls belong to the rack before a break
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
@@ -117,6 +122,8 @@ class Shot:
     start: float
     end: float
     replay_key: str | None = field(default=None, compare=False)
+    is_break: bool = field(default=False, compare=False)
+    starting_balls: int | None = field(default=None, compare=False)
 
     @property
     def duration(self) -> float:
@@ -145,6 +152,23 @@ class Balls:
 
 
 NO_BALLS = Balls(np.zeros((0, 2)), 0.0)
+
+
+def packed_rack(balls: Balls) -> np.ndarray:
+    """Find a compact group of near-touching balls before the shot."""
+    excluded = balls.near_occlusion | balls.in_pocket_zone
+    centres = np.delete(balls.centres, sorted(excluded), axis=0)
+    if len(centres) < BREAK_MIN_PACK or not balls.width:
+        return NO_BALLS.centres
+    distances = np.linalg.norm(centres[:, None] - centres, axis=-1) / balls.width
+    packed = (distances <= BREAK_NEIGHBOUR).sum(axis=1) >= 3  # itself and two neighbours
+    groups = (distances <= BREAK_PACK_RADIUS) & packed
+    largest = groups[groups.sum(axis=1).argmax()]
+    needed = max(BREAK_MIN_PACK, BREAK_PACK_SHARE * len(centres))
+    if largest.sum() < needed:
+        return NO_BALLS.centres
+    # Include the corners of a full triangle once the dense core qualifies as a rack.
+    return centres[(distances[largest] <= BREAK_NEIGHBOUR).any(axis=0)]
 
 
 def shrink(frame: Frame, width: int) -> Frame:
@@ -758,6 +782,22 @@ class BallTracker:
         self._recent.clear()
         self._handled.clear()
 
+    def rack_before(self, t: float) -> Balls:
+        """Find the last consistently visible rack before motion starts."""
+        earlier = [(time, balls) for time, balls, _ in self._recent if time < t]
+        recent = [balls for time, balls in earlier if time >= t - self.settings.gap]
+        if len(recent) < 3:
+            recent = [balls for _, balls in earlier[-3:]]
+        needed = min(3, len(recent))
+        consecutive = 0
+        rack = NO_BALLS
+        for balls in recent:
+            centres = packed_rack(balls)
+            consecutive = consecutive + 1 if len(centres) else 0
+            if consecutive >= needed:
+                rack = Balls(centres, balls.width)
+        return rack
+
     def with_handling(self, t: float, balls: Balls, previous: Balls, comparison: Balls) -> Balls:
         """A ball appearing by a hand can keep rolling or bump another ball after release."""
         handled = self._handled
@@ -834,6 +874,8 @@ class ShotDetector:
         self._tracker = BallTracker(self.settings, table)
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
+        self._rack = NO_BALLS
+        self._is_break = False
         self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
@@ -860,10 +902,15 @@ class ShotDetector:
         if moved:
             if self._start is None:
                 self._start = t
+                self._rack = self._tracker.rack_before(t)
+                self._is_break = False
+            if len(self._rack) and not self._is_break:
+                # The cue ball may travel for several frames before reaching the rack.
+                self._is_break = bool(moved_balls(balls, self._rack, max(s.move, RESTING_BALL_RADIUS)))
             self._last_motion = t
             return None
         if self._start is None or t - self._last_motion < s.still:
             return None
-        shot = Shot(self._start, self._last_motion)
+        shot = Shot(self._start, self._last_motion, is_break=self._is_break)
         self._start = None
         return shot if s.shortest <= shot.duration <= s.longest else None

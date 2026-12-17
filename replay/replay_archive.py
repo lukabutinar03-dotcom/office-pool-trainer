@@ -90,10 +90,27 @@ class ReplayArchive:
                     PRIMARY KEY (replay, feed, position)
                 ) WITHOUT ROWID;
             """)
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(replays)")}
-            if "replay_key" not in columns:
-                db.execute("ALTER TABLE replays ADD COLUMN replay_key TEXT")
-            db.execute("CREATE INDEX IF NOT EXISTS replay_keys ON replays (replay_key)")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                columns = {row["name"] for row in db.execute("PRAGMA table_info(replays)")}
+                if "replay_key" not in columns:
+                    db.execute("ALTER TABLE replays ADD COLUMN replay_key TEXT")
+                if "is_break" not in columns:
+                    db.execute("ALTER TABLE replays ADD COLUMN is_break INTEGER NOT NULL DEFAULT 0")
+                if "starting_balls" not in columns:
+                    db.execute("ALTER TABLE replays ADD COLUMN starting_balls INTEGER")
+                if "break_start" not in columns:
+                    db.execute("ALTER TABLE replays ADD COLUMN break_start INTEGER NOT NULL DEFAULT 0")
+                    if "is_break" in columns:
+                        db.execute("""
+                            WITH detections AS (
+                                SELECT id, is_break, LAG(is_break, 1, 0) OVER (ORDER BY id) AS previous
+                                FROM replays
+                            )
+                            UPDATE replays SET break_start = 1
+                            WHERE id IN (SELECT id FROM detections WHERE is_break AND NOT previous)
+                        """)
+                db.execute("CREATE INDEX IF NOT EXISTS replay_keys ON replays (replay_key)")
         self._latest_saved: tuple[Clip, int] | None = None
         self._stopping = threading.Event()
         self._capture = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-capture")
@@ -150,9 +167,14 @@ class ReplayArchive:
                     jpeg_frames.append((name, t - clip.start, as_jpeg(item, self._quality)))
 
             with self._connect() as db, db:
+                # Keep the raw detection so a suppressed clip also blocks the next candidate in its run.
                 replay = db.execute(
-                    "INSERT INTO replays (recorded_at, duration, replay_key) VALUES (?, ?, ?)",
-                    (recorded_at, clip.duration, clip.key),
+                    """INSERT INTO replays (recorded_at, duration, replay_key, is_break, break_start,
+                                            starting_balls)
+                       VALUES (?, ?, ?, ?, ? AND NOT COALESCE(
+                           (SELECT is_break FROM replays ORDER BY id DESC LIMIT 1), 0
+                       ), ?)""",
+                    (recorded_at, clip.duration, clip.key, clip.is_break, clip.is_break, clip.starting_balls),
                 ).lastrowid
                 db.executemany(
                     "INSERT INTO frames (replay, feed, position, jpeg) VALUES (?, ?, ?, ?)",
@@ -171,8 +193,22 @@ class ReplayArchive:
     def list(self) -> list[dict]:
         with self._connect() as db:
             return [
-                dict(row)
-                for row in db.execute("SELECT id, recorded_at, duration FROM replays ORDER BY id DESC")
+                dict(row, is_break=bool(row["is_break"]), is_last_shot=bool(row["is_last_shot"]))
+                for row in db.execute(
+                    """WITH breaks AS (
+                           SELECT id, LAG(id, 1, 0) OVER (ORDER BY id) AS previous_break
+                           FROM replays WHERE break_start
+                       ), last_shots AS (
+                           SELECT MAX(shot.id) AS id
+                           FROM breaks JOIN replays AS shot
+                               ON shot.id > breaks.previous_break AND shot.id < breaks.id
+                           WHERE NOT shot.is_break AND shot.starting_balls BETWEEN 2 AND 3
+                           GROUP BY breaks.id
+                       )
+                       SELECT id, recorded_at, duration, break_start AS is_break,
+                              id IN (SELECT id FROM last_shots) AS is_last_shot
+                       FROM replays ORDER BY id DESC"""
+                )
             ]
 
     def load_last(self, clip: Clip | None) -> SavedReplay | None:

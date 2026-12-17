@@ -1,7 +1,8 @@
+import numpy as np
 import pytest
 from history import FrameHistory
 from shot_replay import Clip, ClipSettings, ShotReplay, clip_for
-from shots import Shot, ShotDetector, ShotSettings
+from shots import Balls, Shot, ShotDetector, ShotSettings
 from sources import TestPatternSource
 
 
@@ -32,6 +33,27 @@ def test_replays_of_very_long_shots_start_in_memory():
     shots = ShotReplay(history=20.0)
     clip = shots.add(Shot(0.0, 19.0), now=20.5)
     assert clip.start == 1.5  # 20 s back from 20.5 s, plus a second, and not -1 s
+
+
+@pytest.mark.parametrize(
+    ("before", "history", "starting_balls"),
+    [(1.0, None, 2), (0.2, None, 5), (1.0, 4.0, 5), (0.0, None, None)],
+)
+def test_starting_ball_count_uses_the_retained_preroll(monkeypatch, before, history, starting_balls):
+    replays = ShotReplay(clip=ClipSettings(before=before), history=history, trails=False)
+    clips = []
+    replays.add_clip_listener(lambda clip, now: clips.append(clip))
+    few = Balls(np.array([[80, 90], [150, 260]]), 12)
+    extras = np.array([[190, 90], [240, 90], [290, 90]])
+    many = Balls(np.vstack((few.centres, extras)), 12)
+    moving = [Balls(np.vstack(([80, 90], [150 + 3 * i, 260], extras)), 12) for i in range(1, 31)]
+    observations = iter([few] * 47 + [many] * 13 + moving + [moving[-1]] * 90)
+    monkeypatch.setattr("shots.find_balls", lambda *args: next(observations))
+    frame = np.zeros((32, 32, 3), dtype=np.uint8)
+    for i in range(180):
+        replays.on_frame(i / 30, frame)
+    assert len(clips) == 1
+    assert clips[0].starting_balls == starting_balls
 
 
 def test_shot_plays_once_at_normal_speed_then_returns_to_live():

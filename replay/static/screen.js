@@ -821,8 +821,16 @@ async function openSavedReplays() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "watch-replay";
+      let label = "";
+      if (replay.is_break) {
+        button.className += " break-replay";
+        label = " · Break";
+      } else if (replay.is_last_shot) {
+        button.className += " last-shot-replay";
+        label = " · Last shot";
+      }
       const date = savedDate.format(replay.recorded_at * 1000);
-      button.textContent = `#${replay.id} · ${date} · ${replay.duration.toFixed(1)} s`;
+      button.textContent = `#${replay.id}${label} · ${date} · ${replay.duration.toFixed(1)} s`;
       button.setAttribute("aria-haspopup", "dialog");
       button.addEventListener("click", () => watchSavedReplay(replay));
       const download = document.createElement("button");

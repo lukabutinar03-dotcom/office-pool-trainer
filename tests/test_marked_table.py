@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 from compare_detection import learn_full, read_image, score
-from shots import ShotSettings, find_balls
+from shots import ShotSettings, find_balls, packed_rack
 
 FRAMES = Path(__file__).parent / "frames" / "marked-table"
 CENTRES = json.loads((FRAMES / "centres.json").read_text())
@@ -69,3 +69,5 @@ def test_a_tight_rack_from_the_table_camera_is_found(previous_width, separate_ra
     expected = [(x, y, None) for x, y in centres]
     errors = score(expected, balls.centres, [None] * len(balls), radius=4)
     assert not errors["missed"] and not errors["phantom"], errors
+    pack = packed_rack(balls)
+    assert len(pack) >= 8 and (pack[:, 0] > x).all()

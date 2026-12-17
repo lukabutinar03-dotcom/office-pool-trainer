@@ -41,7 +41,14 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         now = start + 0.75
         table.add_frame(table_last)
         now = start + 1
-        keys.append(shots.add(Shot(start + 0.5, start + 0.75), now).key)
+        starting_balls = {90: 3, 93: 3, 94: 4, 95: 2, 96: 1}.get(i)
+        shot = Shot(
+            start + 0.5,
+            start + 0.75,
+            is_break=i in {0, 1, 2, 92, 98, 99, 100},
+            starting_balls=starting_balls,
+        )
+        keys.append(shots.add(shot, now).key)
     archive.close()
 
     # Restart with empty buffers, a fresh monotonic clock and no configured stroke camera.
@@ -52,7 +59,10 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
     app = create_app(table, shots=shots, clock=clock, archive=archive)
     client = TestClient(app)
     try:
-        assert [row["id"] for row in client.get("/api/shots/saved").json()] == list(range(101, 1, -1))
+        clips = client.get("/api/shots/saved").json()
+        assert [row["id"] for row in clips] == list(range(101, 1, -1))
+        assert [row["id"] for row in clips if row["is_break"]] == [99, 93]
+        assert [row["id"] for row in clips if row["is_last_shot"]] == [96, 91]
         assert client.post("/api/shots/saved/1").status_code == 404
         assert client.post("/api/shots/saved/2").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"] == {
@@ -83,6 +93,46 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         assert client.get("/api/status").json()["shots"]["replay"]["shot"] == 2
     finally:
         archive.close()
+
+
+@pytest.mark.parametrize("with_break_detection", [False, True])
+def test_archive_upgrades_saved_clip_labels(tmp_path, with_break_detection):
+    database = tmp_path / "replays.sqlite3"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "CREATE TABLE replays (id INTEGER PRIMARY KEY, recorded_at REAL NOT NULL, "
+            "duration REAL NOT NULL, replay_key TEXT)"
+        )
+        db.execute("INSERT INTO replays VALUES (1, 123, 2, 'old-clip')")
+        if with_break_detection:
+            db.execute("ALTER TABLE replays ADD COLUMN is_break INTEGER NOT NULL DEFAULT 0")
+            db.executemany("INSERT INTO replays VALUES (?, 123, 2, NULL, 1)", [(2,), (3,)])
+    archive = ReplayArchive(database, ())
+    try:
+        clips = archive.list()
+        assert [row["id"] for row in clips if row["is_break"]] == ([2] if with_break_detection else [])
+        assert not any(row["is_last_shot"] for row in clips)
+        assert archive.list()[-1]["recorded_at"] == 123.0
+    finally:
+        archive.close()
+
+
+def test_duplicate_break_detection_is_suppressed_after_restart(tmp_path):
+    database = tmp_path / "replays.sqlite3"
+    table = Feed("table", lambda: None, delay=1, history=10, clock=lambda: 1.0)
+    table.add_frame(np.zeros((16, 16, 3), dtype=np.uint8))
+    archive = ReplayArchive(database, (table,))
+    archive.record(Clip(1, 0, 1, is_break=True), 1)
+    archive.close()
+    archive = ReplayArchive(database, (table,))
+    try:
+        archive.record(Clip(1, 0, 1, is_break=True), 1)
+    finally:
+        archive.close()
+    assert [(row["id"], row["is_break"], row["is_last_shot"]) for row in archive.list()] == [
+        (2, False, False),
+        (1, True, False),
+    ]
 
 
 @pytest.mark.parametrize("with_stroke", [False, True])

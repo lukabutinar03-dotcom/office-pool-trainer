@@ -1,7 +1,16 @@
 import cv2
 import numpy as np
 import pytest
-from shots import Balls, ShotDetector, ShotSettings, along_cue, find_balls, moved_balls
+from shots import (
+    Balls,
+    BallTracker,
+    ShotDetector,
+    ShotSettings,
+    along_cue,
+    find_balls,
+    moved_balls,
+    packed_rack,
+)
 from table_area import LEARN_SECONDS, LEARN_STEP, TableLock
 
 FPS = 30
@@ -427,6 +436,66 @@ def test_shots_one_after_another():
     back = rolling(2, x0=400, distance=-250)
     _, found = run(still(1) + rolling(2) + stopped(3) + back + stopped(3, x=150))
     assert len(found) == 2
+
+
+@pytest.mark.parametrize("rows", [(1, 2, 3, 2, 1), (1, 2, 3, 4, 5)])
+@pytest.mark.parametrize(("racked", "scatters"), [(True, False), (True, True), (False, False)])
+def test_break_tag_requires_a_rack_to_move(monkeypatch, rows, racked, scatters):
+    rack = np.array(
+        [
+            (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
+            for row, count in enumerate(rows)
+            for col in range(count)
+        ]
+    )
+    index = np.arange(len(rack))
+    spread = np.column_stack((90 + (index % 5) * 55, 190 + (index // 5) * 40))
+    start = rack if racked else spread
+    initial = Balls(np.vstack((start, [270, 60])), 12)
+    miss = [Balls(np.vstack((start, [270 - 3 * i, 60])), 12) for i in range(1, 31)]
+    # The cue ball moves first. A weak break only displaces one ball at the edge of the rack.
+    finish = spread if scatters else start.copy()
+    if not scatters:
+        finish[-1, 1] += 27
+    contact = [
+        Balls(np.vstack((start + (finish - start) * max(0, i - 12) / 18, [180, 60 + min(28, i * 4)])), 12)
+        for i in range(1, 31)
+    ]
+    frames = [initial] * 60 + miss + [miss[-1]] * 90 + contact + [contact[-1]] * 90
+    observations = iter(frames)
+    monkeypatch.setattr("shots.find_balls", lambda *args: next(observations))
+    _, found = run([table()] * len(frames))
+    assert [shot.is_break for _, shot in found] == [False, racked]
+
+
+def test_cluster_with_several_loose_balls_is_not_a_ready_rack():
+    cluster = [
+        (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
+        for row, count in enumerate((1, 2, 3, 2, 1))
+        for col in range(count)
+    ]
+    loose = [(100, 140), (250, 190), (300, 225)]
+    assert not len(packed_rack(Balls(np.array([*cluster, *loose]), 12)))
+
+
+def test_intermittent_rack_sightings_do_not_tag_a_break(monkeypatch):
+    rows = (1, 2, 3, 2, 1)
+    positions = np.array(
+        [
+            (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
+            for row, count in enumerate(rows)
+            for col in range(count)
+        ]
+    )
+    packed = Balls(positions, 12)
+    loose = Balls(positions * 2, 12)
+    observations = iter([packed, packed, loose, packed, loose, packed])
+    monkeypatch.setattr("shots.find_balls", lambda *args: next(observations))
+    tracker = BallTracker(ShotSettings())
+    frame = table()
+    for i in range(6):
+        tracker.measure(i / FPS, frame)
+    assert not len(tracker.rack_before(6 / FPS))
 
 
 def test_the_ball_must_stay_still_for_still_seconds_to_end_a_shot():
