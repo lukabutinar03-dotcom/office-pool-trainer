@@ -3,7 +3,7 @@ Status: accepted
 Date: 2026-12-02
 
 **Implementation status.** Stage 2 includes the web screen, phone remote, games, ball tracking and replay
-trails. The leaderboard and scheduled database backups below are still planned. See the
+trails and daily score backups. The leaderboard is still planned. See the
 [README](../../README.md#what-were-building) for the current roadmap and
 [shot detection](../shot-detection.md) for the current detector and replay settings.
 
@@ -118,16 +118,16 @@ Constraints:
    numbered SQL scripts that the app applies at start-up. The database runs in WAL mode, so the screen can read
    while a phone writes.
 
-   **Planned backups use consistent snapshots.** Once a day the app would write a backup with SQLite's own backup function
+   **Daily backups use consistent snapshots.** Once a day the app writes a backup with SQLite's own backup function
    (`sqlite3.Connection.backup()`) into a new file in `data\backups\`, while it keeps running. It never copies
    the database file itself: in WAL mode, recent results may still sit in the separate `-wal` file, and a
    plain file copy can miss them or catch a half-written page. Each new backup is checked with
    `PRAGMA integrity_check` before older ones are deleted (the last 14 are kept). A **restore test** saves
    games, makes a backup, restores it into a fresh database, and checks every game, score and foul came back.
-   Restoring by hand is documented: stop the app, put the backup file in place of the database, start the app.
+   The [deployment guide](../deployment.md#score-backups-and-recovery) covers off-PC copies and recovery.
 9. **Players** are added with the remote, by their real name, which is what the screen shows. No logins: this
-   is an office table, and anyone on the office network can start games and keep score. Names live only in
-   the database on the PC.
+   is an office table, and anyone on the office network can start games and keep score. Names live in
+   the score database and its private backups.
 10. **Front end:** plain HTML, CSS and JavaScript served by the app. No npm and no build step.
 
 New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI's test client).
@@ -144,8 +144,8 @@ New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI
    score saved with each game, with the retry, conflict and *Undo* tests from point 4. Snooker points come in
    their own PR if this one gets big.
 5. The leaderboard: wins, win rate, ball difference and fouls per game.
-6. Daily backup with `Connection.backup()`, the integrity check and the restore test, and an export of
-   results (CSV).
+6. *(Backups done in #154.)* Daily backup with `Connection.backup()`, the integrity check and the restore
+   test. Results export (CSV) is still planned.
 7. Remove `replay.py` and the OpenCV screen code once nobody misses them.
 
 ### Stage 3: drills and shot stats
@@ -201,8 +201,8 @@ implementation decisions for Stage 3. Using the standard-library `tomllib` would
 - Real names are shown on the screen, which visitors walking past can see. The team chose that.
 - The PC's setup gets two more steps: the firewall rule, and Edge in kiosk mode (preinstalled on Windows 11).
   `install-app-task.ps1` and `docs/deployment.md` change accordingly.
-- The database becomes the only copy of everyone's results. The daily backup sits on the same disk, so a
-  second copy off the PC (a network share or a USB stick) is worth adding once there is data worth keeping.
+- The database holds everyone's results. Daily backups on the same disk cover a bad database file.
+  Configure a second copy off the PC to cover loss of the disk.
 - The server, the game rules and the shot detector are easy to test without a camera or a browser (FastAPI's
   test client, generated frames). The screen's look is checked by hand.
 
