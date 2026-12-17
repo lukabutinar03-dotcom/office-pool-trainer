@@ -206,8 +206,9 @@ when available. The app saves detected shots automatically when it has footage. 
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
-On the table PC or another PC on the office network, open the table screen at `/screen`, then choose
-**Game recordings → Start recording**. You can start while the scoreboard says **Table’s free**. To hide
+On the table PC, open the table screen using `localhost`. From another PC on the office network, open
+`/screen` at the address shown beside the QR code. Choose **Game recordings → Start recording**.
+You can start while the scoreboard says **Table’s free**. To hide
 ball trails on the table screen's automatic shot replays during the recording, uncheck **Show ball trails on
 shot replays** before starting. The full-game MP4 always uses clean overhead footage. Choose
 **Stop recording** when you're done. On the table PC, open **Game recordings** and choose **Download MP4**.

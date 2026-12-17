@@ -31,6 +31,7 @@ from contextlib import asynccontextmanager
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import segno
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -230,6 +231,10 @@ def create_app(
     window = window if window is not None else ScreenWindow()
     games = games if games is not None else Table(Store(":memory:"), shots)
     qr = qr_svg(remote_url)
+    remote = urlsplit(remote_url)
+    default_port = ":443" if remote.scheme == "https" else ":80"
+    remote_authority = remote.netloc.lower()
+    remote_hosts = {remote_authority, remote_authority.removesuffix(default_port)} - {""}
     feeds = {f.name: f for f in (table, stroke) if f is not None}
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
     static_files = {p.name: p for p in STATIC.iterdir() if p.is_file()}
@@ -384,6 +389,17 @@ def create_app(
 
     def recording_controls(request: Request) -> GameRecorder:
         host = request.client.host if request.client else ""
+        # A browser must use the table's address, even when DNS points another name here.
+        allowed = remote_hosts.copy()
+        if server := request.scope.get("server"):
+            server_host, port = server
+            authority = f"[{server_host}]" if ":" in server_host else server_host.lower()
+            allowed.update((authority, f"{authority}:{port}"))
+            if host in LOCAL_HOSTS:
+                allowed.update(("localhost", f"localhost:{port}"))
+        authorities = request.headers.getlist("host")
+        if len(authorities) != 1 or authorities[0].lower() not in allowed:
+            raise HTTPException(403, "Open recording controls using the table's address.")
         if host not in LOCAL_HOSTS:
             try:
                 address = ip_address(host)

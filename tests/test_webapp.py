@@ -410,13 +410,32 @@ def test_recording_can_hide_trails_without_changing_the_replayed_frame(tmp_path,
     asyncio.run(asyncio.wait_for(frames(), timeout=2))
 
 
+@pytest.mark.parametrize("client_addr", [LOCAL, OFFICE_PC])
+def test_recording_endpoints_require_the_table_host(tmp_path, client_addr):
+    table = FakeFeed("table")
+    table.live = b"live"
+    recorder = GameRecorder(tmp_path)
+    app = create_app(table, recorder=recorder, remote_url="http://pool-table.example:80/")
+    endpoint = "/api/game-recordings"
+    with TestClient(app, base_url="http://10.77.0.10:8000", client=client_addr) as client:
+        assert client.get(endpoint).status_code == 200
+        assert client.get(endpoint, headers={"Host": "pool-table.example"}).status_code == 200
+        for host in ("unrelated.example:8000", ""):
+            headers = {**CONTROL, "Host": host}
+            assert client.get(endpoint, headers=headers).status_code == 403
+            assert client.post(f"{endpoint}/start", headers=headers).status_code == 403
+            assert client.post(f"{endpoint}/123/stop", headers=headers).status_code == 403
+            assert client.get(f"{endpoint}/game-123.mp4", headers=headers).status_code == 403
+        assert recorder.status()["active"] is None
+
+
 def test_game_export_keeps_footage_without_detected_shots(tmp_path):
     table = FakeFeed("table")
     shots = ShotReplay()
     recorder = GameRecorder(tmp_path)
     endpoint = "/api/game-recordings"
     app = create_app(table, shots=shots, recorder=recorder)
-    with TestClient(app, client=OFFICE_PC) as client:
+    with TestClient(app, base_url="http://10.77.0.10:8000", client=OFFICE_PC) as client:
         assert client.get("/api/table").json()["state"] == "idle"
         assert client.post(f"{endpoint}/start", headers=CONTROL).status_code == 409
         image = np.zeros((48, 64, 3), dtype=np.uint8)
@@ -442,7 +461,7 @@ def test_game_export_keeps_footage_without_detected_shots(tmp_path):
         assert "recordings" not in client.get(endpoint).json()
         assert client.get(f"{endpoint}/game-{started}.mp4").status_code == 403
 
-    with TestClient(app, client=LOCAL) as client:
+    with TestClient(app, base_url="http://localhost:8000", client=LOCAL) as client:
         saved = client.get(endpoint).json()
         assert saved["active"] is None and saved["error"] is None
         assert saved["can_download"] is True
