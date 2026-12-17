@@ -461,6 +461,7 @@ def test_break_tag_uses_the_pre_shot_rack(monkeypatch, rows, racked, scatters):
     _, found = run([table()] * 180)
     assert len(found) == 1
     assert found[0][1].is_break is racked
+    assert found[0][1].starting_balls == len(rack) + 1
 
 
 def test_cluster_with_several_loose_balls_is_not_a_ready_rack():

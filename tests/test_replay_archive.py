@@ -41,7 +41,14 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         now = start + 0.75
         table.add_frame(table_last)
         now = start + 1
-        keys.append(shots.add(Shot(start + 0.5, start + 0.75, is_break=i in {0, 1, 2, 98, 99, 100}), now).key)
+        starting_balls = {90: 3, 93: 3, 94: 4, 95: 2, 96: 1}.get(i)
+        shot = Shot(
+            start + 0.5,
+            start + 0.75,
+            is_break=i in {0, 1, 2, 92, 98, 99, 100},
+            starting_balls=starting_balls,
+        )
+        keys.append(shots.add(shot, now).key)
     archive.close()
 
     # Restart with empty buffers, a fresh monotonic clock and no configured stroke camera.
@@ -54,8 +61,8 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
     try:
         clips = client.get("/api/shots/saved").json()
         assert [row["id"] for row in clips] == list(range(101, 1, -1))
-        assert [row["id"] for row in clips if row["is_break"]] == [99]
-        assert [row["id"] for row in clips if row["is_last_shot"]] == [98]
+        assert [row["id"] for row in clips if row["is_break"]] == [99, 93]
+        assert [row["id"] for row in clips if row["is_last_shot"]] == [96, 91]
         assert client.post("/api/shots/saved/1").status_code == 404
         assert client.post("/api/shots/saved/2").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"] == {
@@ -104,7 +111,7 @@ def test_archive_upgrades_saved_clip_labels(tmp_path, with_break_detection):
     try:
         clips = archive.list()
         assert [row["id"] for row in clips if row["is_break"]] == ([2] if with_break_detection else [])
-        assert [row["id"] for row in clips if row["is_last_shot"]] == ([1] if with_break_detection else [])
+        assert not any(row["is_last_shot"] for row in clips)
         assert archive.list()[-1]["recorded_at"] == 123.0
     finally:
         archive.close()

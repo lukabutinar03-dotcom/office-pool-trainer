@@ -97,6 +97,8 @@ class ReplayArchive:
                     db.execute("ALTER TABLE replays ADD COLUMN replay_key TEXT")
                 if "is_break" not in columns:
                     db.execute("ALTER TABLE replays ADD COLUMN is_break INTEGER NOT NULL DEFAULT 0")
+                if "starting_balls" not in columns:
+                    db.execute("ALTER TABLE replays ADD COLUMN starting_balls INTEGER")
                 if "break_start" not in columns:
                     db.execute("ALTER TABLE replays ADD COLUMN break_start INTEGER NOT NULL DEFAULT 0")
                     if "is_break" in columns:
@@ -167,11 +169,12 @@ class ReplayArchive:
             with self._connect() as db, db:
                 # Keep the raw detection so a suppressed clip also blocks the next candidate in its run.
                 replay = db.execute(
-                    """INSERT INTO replays (recorded_at, duration, replay_key, is_break, break_start)
+                    """INSERT INTO replays (recorded_at, duration, replay_key, is_break, break_start,
+                                            starting_balls)
                        VALUES (?, ?, ?, ?, ? AND NOT COALESCE(
                            (SELECT is_break FROM replays ORDER BY id DESC LIMIT 1), 0
-                       ))""",
-                    (recorded_at, clip.duration, clip.key, clip.is_break, clip.is_break),
+                       ), ?)""",
+                    (recorded_at, clip.duration, clip.key, clip.is_break, clip.is_break, clip.starting_balls),
                 ).lastrowid
                 db.executemany(
                     "INSERT INTO frames (replay, feed, position, jpeg) VALUES (?, ?, ?, ?)",
@@ -192,8 +195,18 @@ class ReplayArchive:
             return [
                 dict(row, is_break=bool(row["is_break"]), is_last_shot=bool(row["is_last_shot"]))
                 for row in db.execute(
-                    """SELECT id, recorded_at, duration, break_start AS is_break,
-                              LEAD(break_start, 1, 0) OVER (ORDER BY id) AS is_last_shot
+                    """WITH breaks AS (
+                           SELECT id, LAG(id, 1, 0) OVER (ORDER BY id) AS previous_break
+                           FROM replays WHERE break_start
+                       ), last_shots AS (
+                           SELECT MAX(shot.id) AS id
+                           FROM breaks JOIN replays AS shot
+                               ON shot.id > breaks.previous_break AND shot.id < breaks.id
+                           WHERE NOT shot.is_break AND shot.starting_balls BETWEEN 2 AND 3
+                           GROUP BY breaks.id
+                       )
+                       SELECT id, recorded_at, duration, break_start AS is_break,
+                              id IN (SELECT id FROM last_shots) AS is_last_shot
                        FROM replays ORDER BY id DESC"""
                 )
             ]

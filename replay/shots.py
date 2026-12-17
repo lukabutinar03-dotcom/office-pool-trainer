@@ -33,6 +33,7 @@ from __future__ import annotations
 import collections
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from statistics import median
 
 import cv2
 import numpy as np
@@ -70,6 +71,7 @@ BREAK_MIN_PACK = 8
 BREAK_PACK_RADIUS = 2.6  # ball widths from a ball near the middle of the rack
 BREAK_NEIGHBOUR = 1.4  # ball widths between neighbouring centres
 BREAK_PACK_SHARE = 0.8  # most visible balls belong to the rack before a break
+START_BALL_SAMPLE_AGES = (0.9, 0.75, 0.6)  # near the start of the usual one-second replay pre-roll
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
@@ -123,6 +125,7 @@ class Shot:
     end: float
     replay_key: str | None = field(default=None, compare=False)
     is_break: bool = field(default=False, compare=False)
+    starting_balls: int | None = field(default=None, compare=False)
 
     @property
     def duration(self) -> float:
@@ -792,6 +795,17 @@ class BallTracker:
                 return True
         return False
 
+    def starting_ball_count(self, t: float) -> int | None:
+        """Count visible balls near the start of the replay pre-roll."""
+        earlier = [(time, balls) for time, balls, _ in self._recent if time < t]
+        if not earlier:
+            return None
+        samples = [
+            next((balls for time, balls in earlier if time >= t - age), earlier[-1][1])
+            for age in START_BALL_SAMPLE_AGES
+        ]
+        return int(median(len(balls) - len(balls.near_occlusion | balls.in_pocket_zone) for balls in samples))
+
     def with_handling(self, t: float, balls: Balls, previous: Balls, comparison: Balls) -> Balls:
         """A ball appearing by a hand can keep rolling or bump another ball after release."""
         handled = self._handled
@@ -869,6 +883,7 @@ class ShotDetector:
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
         self._is_break = False
+        self._starting_balls: int | None = None
         self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
@@ -896,10 +911,13 @@ class ShotDetector:
             if self._start is None:
                 self._start = t
                 self._is_break = self._tracker.rack_before(t)
+                self._starting_balls = self._tracker.starting_ball_count(t)
             self._last_motion = t
             return None
         if self._start is None or t - self._last_motion < s.still:
             return None
-        shot = Shot(self._start, self._last_motion, is_break=self._is_break)
+        shot = Shot(
+            self._start, self._last_motion, is_break=self._is_break, starting_balls=self._starting_balls
+        )
         self._start = None
         return shot if s.shortest <= shot.duration <= s.longest else None

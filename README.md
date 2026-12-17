@@ -205,8 +205,10 @@ download it at full resolution. Both videos show the recorded ball trails and th
 when available. The app saves detected shots automatically when it has footage. The list shows the newest
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 When the overhead camera detects a packed rack just before a shot, the clip is labelled **Break** in yellow. Only
-the first of consecutive break detections gets the label. The preceding clip is labelled **Last shot**
-in blue. **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
+the first of consecutive break detections gets the label. The latest shot before that break that starts with
+two or three visible balls is labelled **Last shot** in blue. The search stops at the previous break, and only
+clips saved with a ball count can qualify. **Replay last shot** can use the saved copy after the live buffer
+expires or the app restarts.
 
 To make a game recap, check two or more shots in **Saved replays** and click **Export selected**.
 The MP4 plays the checked clips oldest first and skips the time between them.
