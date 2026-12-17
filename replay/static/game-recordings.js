@@ -8,6 +8,7 @@
   const trails = dialog.querySelector("#record-replay-trails");
   const message = dialog.querySelector("[role=status]");
   const list = dialog.querySelector("ul");
+  const downloadNote = dialog.querySelector("#recording-download-note");
   const indicator = document.querySelector("#game-recording-indicator");
   let state = null;
   let checking = null;
@@ -34,6 +35,7 @@
       next.saving ? "Saving game…" : next.active ? "Recording game" : "";
     indicator.hidden = !indicator.textContent;
 
+    if ("can_download" in next) downloadNote.hidden = next.can_download;
     if (!next.recordings) return;
     const updated = next.recordings.map(({ name }) => name);
     if (updated.length === names.length && updated.every((name, i) => name === names[i])) return;

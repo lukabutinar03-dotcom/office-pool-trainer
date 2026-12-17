@@ -28,6 +28,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Protocol
 
@@ -52,6 +53,9 @@ VIEWS = ("live", "replay", "shot")
 NO_CACHE = {"Cache-Control": "no-cache"}  # pick up new page code right after a deploy
 WINDOW_ACTIONS = ("minimise", "close")
 LOCAL_HOSTS = frozenset({"127.0.0.1", "::1"})
+RECORDING_NETWORKS = tuple(
+    ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
 CONTROL_HEADER = "X-Screen-Control"
 WAIT_LONGEST = 20.0  # seconds a remote's /api/table waits for a change before answering with the same view
 WAIT_STEP = 0.1
@@ -378,9 +382,15 @@ def create_app(
         shots.play_saved(load_saved_replay(replay_id))
         return {"replaying": True}
 
-    def local_recordings(request: Request) -> GameRecorder:
-        if request.client is None or request.client.host not in LOCAL_HOSTS:
-            raise HTTPException(403, "Game recordings are available on the table PC.")
+    def recording_controls(request: Request) -> GameRecorder:
+        host = request.client.host if request.client else ""
+        if host not in LOCAL_HOSTS:
+            try:
+                address = ip_address(host)
+            except ValueError:
+                address = None
+            if address is None or not any(address in network for network in RECORDING_NETWORKS):
+                raise HTTPException(403, "Recording controls are available on the office network.")
         if request.method == "POST" and request.headers.get(CONTROL_HEADER) != "1":
             raise HTTPException(403, f"missing {CONTROL_HEADER} header")
         if recorder is None:
@@ -389,15 +399,16 @@ def create_app(
 
     @app.get("/api/game-recordings")
     def game_recordings(request: Request, include_files: bool = True) -> dict:
-        recording = local_recordings(request)
+        recording = recording_controls(request)
         state = recording.status()
-        if include_files:
+        state["can_download"] = request.client is not None and request.client.host in LOCAL_HOSTS
+        if include_files and state["can_download"]:
             state["recordings"] = recording.recordings()
         return state
 
     @app.post("/api/game-recordings/start")
     def start_game_recording(request: Request, show_replay_trails: bool = True) -> dict:
-        recording = local_recordings(request)
+        recording = recording_controls(request)
         if table.live_item() is None:
             raise HTTPException(409, "Wait for the table camera to reconnect.")
         try:
@@ -411,14 +422,16 @@ def create_app(
 
     @app.post("/api/game-recordings/{recording_id}/stop")
     def stop_game_recording(recording_id: str, request: Request) -> dict:
-        recording = local_recordings(request)
+        recording = recording_controls(request)
         if not recording.stop(recording_id, camera_connected=table.live_item() is not None):
             raise HTTPException(409, "That game recording has already ended.")
         return recording.status()
 
     @app.get("/api/game-recordings/{name}")
     def export_game_recording(name: str, request: Request) -> FileResponse:
-        path = local_recordings(request).download(name)
+        if request.client is None or request.client.host not in LOCAL_HOSTS:
+            raise HTTPException(403, "Download recordings on the table PC.")
+        path = recording_controls(request).download(name)
         if path is None:
             raise HTTPException(404, "This recording is unavailable.")
         return FileResponse(path, filename=path.name, media_type="video/mp4")

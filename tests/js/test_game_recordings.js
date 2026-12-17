@@ -7,17 +7,24 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../../replay/static/game-recordings.js'), 'utf8');
 
-async function testClickDuringRefresh(initial, updated, label, expectedPost, showTrails = true) {
+async function testClickDuringRefresh(initial, updated, label, expectedPost, showTrails = true, canDownload = true) {
   const button = { addEventListener(_, handler) { this.click = handler; } };
   const trails = { checked: true, addEventListener(_, handler) { this.change = handler; } };
-  const dialogContent = { '#record-game': button, '#record-replay-trails': trails, '[role=status]': {}, ul: {} };
+  const downloadNote = { hidden: true };
+  const dialogContent = {
+    '#record-game': button,
+    '#record-replay-trails': trails,
+    '#recording-download-note': downloadNote,
+    '[role=status]': {},
+    ul: {},
+  };
   const elements = {
     '#open-game-recordings': { addEventListener() {} },
     '#game-recordings': { open: true, querySelector: (selector) => dialogContent[selector] },
     '#game-recording-indicator': {},
   };
   const response = (active) => ({
-    ok: true, json: async () => ({ active, saving: false, show_replay_trails: false }),
+    ok: true, json: async () => ({ active, saving: false, show_replay_trails: false, can_download: canDownload }),
   });
   const posts = [];
   let poll;
@@ -39,6 +46,8 @@ async function testClickDuringRefresh(initial, updated, label, expectedPost, sho
   });
   await new Promise(setImmediate);
   assert.equal(button.textContent, label);
+  assert.equal(elements['#open-game-recordings'].hidden, false);
+  assert.equal(downloadNote.hidden, canDownload);
   assert.equal(trails.disabled, Boolean(initial));
   assert.equal(trails.checked, !initial);
   if (!initial) {
@@ -58,7 +67,7 @@ async function testClickDuringRefresh(initial, updated, label, expectedPost, sho
   await testClickDuringRefresh(null, 'game-2', 'Start recording');
   await testClickDuringRefresh('game-1', 'game-1', 'Stop recording', 'game-1/stop');
   await testClickDuringRefresh(null, null, 'Start recording', 'start?show_replay_trails=true');
-  await testClickDuringRefresh(null, null, 'Start recording', 'start?show_replay_trails=false', false);
+  await testClickDuringRefresh(null, null, 'Start recording', 'start?show_replay_trails=false', false, false);
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

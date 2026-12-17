@@ -366,6 +366,7 @@ class FakeWindow:
 
 
 LOCAL = ("127.0.0.1", 50000)
+OFFICE_PC = ("10.77.0.50", 50000)
 CONTROL = {"X-Screen-Control": "1"}
 
 
@@ -414,26 +415,37 @@ def test_game_export_keeps_footage_without_detected_shots(tmp_path):
     shots = ShotReplay()
     recorder = GameRecorder(tmp_path)
     endpoint = "/api/game-recordings"
-    headers = {"X-Screen-Control": "1"}
-    with TestClient(create_app(table, shots=shots, recorder=recorder), client=LOCAL) as client:
-        assert client.post(f"{endpoint}/start", headers=headers).status_code == 409
+    app = create_app(table, shots=shots, recorder=recorder)
+    with TestClient(app, client=OFFICE_PC) as client:
+        assert client.get("/api/table").json()["state"] == "idle"
+        assert client.post(f"{endpoint}/start", headers=CONTROL).status_code == 409
         image = np.zeros((48, 64, 3), dtype=np.uint8)
         table.live = as_jpeg(image)
         assert client.post(f"{endpoint}/start").status_code == 403
-        started = client.post(f"{endpoint}/start", headers=headers).json()["active"]
-        assert client.post(f"{endpoint}/start", headers=headers).status_code == 409
-        assert client.get(endpoint).json()["recordings"] == []
-        assert client.get(f"{endpoint}/game-{started}.mp4").status_code == 404
+        started = client.post(f"{endpoint}/start", headers=CONTROL).json()["active"]
+        assert client.post(f"{endpoint}/start", headers=CONTROL).status_code == 409
+        state = client.get(endpoint).json()
+        assert state["active"] == started and state["can_download"] is False
+        assert "recordings" not in state
+        assert client.get(f"{endpoint}/game-{started}.mp4").status_code == 403
 
         now = time.monotonic()
         for offset, brightness in [(0, 0), (0.25, 100), (0.75, 200)]:
             recorder.add_frame(now + offset, np.full_like(image, brightness))
 
         assert not shots.status(now)["replay"]
-        assert client.post(f"{endpoint}/{started}/stop", headers=headers).status_code == 200
+        assert client.get("/api/table").json()["state"] == "idle"
+        assert client.post(f"{endpoint}/{started}/stop").status_code == 403
+        assert client.post(f"{endpoint}/{started}/stop", headers=CONTROL).status_code == 200
         recorder.close()
+        assert client.get("/api/table").json()["state"] == "idle"
+        assert "recordings" not in client.get(endpoint).json()
+        assert client.get(f"{endpoint}/game-{started}.mp4").status_code == 403
+
+    with TestClient(app, client=LOCAL) as client:
         saved = client.get(endpoint).json()
         assert saved["active"] is None and saved["error"] is None
+        assert saved["can_download"] is True
         (recording,) = saved["recordings"]
         assert recording["name"] == f"game-{started}.mp4"
         assert not recording["partial"]
@@ -448,9 +460,10 @@ def test_game_export_keeps_footage_without_detected_shots(tmp_path):
         )
 
     assert GameRecorder(tmp_path).recordings() == [recording]
-    with TestClient(create_app(table, recorder=recorder), client=("192.0.2.1", 50000)) as remote:
+    with TestClient(app, client=("192.0.2.1", 50000)) as remote:
         assert remote.get(endpoint).status_code == 403
-        assert remote.post(f"{endpoint}/start", headers=headers).status_code == 403
+        assert remote.post(f"{endpoint}/start", headers=CONTROL).status_code == 403
+        assert remote.post(f"{endpoint}/{started}/stop", headers=CONTROL).status_code == 403
         assert remote.get(f"{endpoint}/{recording['name']}").status_code == 403
 
 

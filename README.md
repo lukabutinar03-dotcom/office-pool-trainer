@@ -206,11 +206,12 @@ when available. The app saves detected shots automatically when it has footage. 
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
-On the table PC, open **Game recordings** and choose **Start recording** before the break. To hide ball
-trails on the table screen's automatic shot replays during the recording, uncheck **Show ball trails on shot
-replays** before starting. The full-game MP4 always uses clean overhead footage. Choose
-**Stop recording** after the last shot, then **Download MP4**. The overhead camera records continuously
-while the indicator is on, including between shots and during unscored games. Recordings stay in
+On the table PC or another PC on the office network, open the table screen at `/screen`, then choose
+**Game recordings → Start recording**. You can start while the scoreboard says **Table’s free**. To hide
+ball trails on the table screen's automatic shot replays during the recording, uncheck **Show ball trails on
+shot replays** before starting. The full-game MP4 always uses clean overhead footage. Choose
+**Stop recording** when you're done. On the table PC, open **Game recordings** and choose **Download MP4**.
+The overhead camera records continuously while the indicator is on, including between shots. Recordings stay in
 `game-recordings` inside the data folder. If the camera stops delivering frames or disk space runs
 low, the app ends the recording and labels any saved footage as partial. Recording requires at least
 1 GiB of free space for scores and saved replays, plus 64 MiB to finish the MP4. Download recordings
