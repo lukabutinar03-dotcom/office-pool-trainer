@@ -33,7 +33,6 @@ from __future__ import annotations
 import collections
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from statistics import median
 
 import cv2
 import numpy as np
@@ -71,7 +70,6 @@ BREAK_MIN_PACK = 8
 BREAK_PACK_RADIUS = 2.6  # ball widths from a ball near the middle of the rack
 BREAK_NEIGHBOUR = 1.4  # ball widths between neighbouring centres
 BREAK_PACK_SHARE = 0.8  # most visible balls belong to the rack before a break
-START_BALL_SAMPLE_AGES = (0.9, 0.75, 0.6)  # near the start of the usual one-second replay pre-roll
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
@@ -167,7 +165,10 @@ def packed_rack(balls: Balls) -> np.ndarray:
     groups = (distances <= BREAK_PACK_RADIUS) & packed
     largest = groups[groups.sum(axis=1).argmax()]
     needed = max(BREAK_MIN_PACK, BREAK_PACK_SHARE * len(centres))
-    return centres[largest] if largest.sum() >= needed else NO_BALLS.centres
+    if largest.sum() < needed:
+        return NO_BALLS.centres
+    # Include the corners of a full triangle once the dense core qualifies as a rack.
+    return centres[(distances[largest] <= BREAK_NEIGHBOUR).any(axis=0)]
 
 
 def shrink(frame: Frame, width: int) -> Frame:
@@ -781,30 +782,21 @@ class BallTracker:
         self._recent.clear()
         self._handled.clear()
 
-    def rack_before(self, t: float) -> bool:
-        """Look for a consistently visible rack just before motion starts."""
+    def rack_before(self, t: float) -> Balls:
+        """Find the last consistently visible rack before motion starts."""
         earlier = [(time, balls) for time, balls, _ in self._recent if time < t]
         recent = [balls for time, balls in earlier if time >= t - self.settings.gap]
         if len(recent) < 3:
             recent = [balls for _, balls in earlier[-3:]]
         needed = min(3, len(recent))
         consecutive = 0
+        rack = NO_BALLS
         for balls in recent:
-            consecutive = consecutive + 1 if len(packed_rack(balls)) else 0
+            centres = packed_rack(balls)
+            consecutive = consecutive + 1 if len(centres) else 0
             if consecutive >= needed:
-                return True
-        return False
-
-    def starting_ball_count(self, t: float) -> int | None:
-        """Count visible balls near the start of the replay pre-roll."""
-        earlier = [(time, balls) for time, balls, _ in self._recent if time < t]
-        if not earlier:
-            return None
-        samples = [
-            next((balls for time, balls in earlier if time >= t - age), earlier[-1][1])
-            for age in START_BALL_SAMPLE_AGES
-        ]
-        return int(median(len(balls) - len(balls.near_occlusion | balls.in_pocket_zone) for balls in samples))
+                rack = Balls(centres, balls.width)
+        return rack
 
     def with_handling(self, t: float, balls: Balls, previous: Balls, comparison: Balls) -> Balls:
         """A ball appearing by a hand can keep rolling or bump another ball after release."""
@@ -882,8 +874,8 @@ class ShotDetector:
         self._tracker = BallTracker(self.settings, table)
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
+        self._rack = NO_BALLS
         self._is_break = False
-        self._starting_balls: int | None = None
         self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
@@ -910,14 +902,15 @@ class ShotDetector:
         if moved:
             if self._start is None:
                 self._start = t
-                self._is_break = self._tracker.rack_before(t)
-                self._starting_balls = self._tracker.starting_ball_count(t)
+                self._rack = self._tracker.rack_before(t)
+                self._is_break = False
+            if len(self._rack) and not self._is_break:
+                # The cue ball may travel for several frames before reaching the rack.
+                self._is_break = bool(moved_balls(balls, self._rack, max(s.move, RESTING_BALL_RADIUS)))
             self._last_motion = t
             return None
         if self._start is None or t - self._last_motion < s.still:
             return None
-        shot = Shot(
-            self._start, self._last_motion, is_break=self._is_break, starting_balls=self._starting_balls
-        )
+        shot = Shot(self._start, self._last_motion, is_break=self._is_break)
         self._start = None
         return shot if s.shortest <= shot.duration <= s.longest else None

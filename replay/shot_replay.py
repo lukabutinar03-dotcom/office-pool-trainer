@@ -18,8 +18,10 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from statistics import median
 
 from frames import Frame, decode
+from history import FrameHistory
 from replay_archive import SavedReplay
 from shots import MAX_FRAME_GAP, Balls, Shot, ShotDetector
 from table_area import TableArea
@@ -104,6 +106,10 @@ class ShotReplay:
     ):
         self.detector = detector or ShotDetector()
         self.clip_settings = clip or ClipSettings()
+        settings = self.detector.settings
+        self._ball_counts = FrameHistory[int](
+            self.clip_settings.before + settings.longest + settings.still + MAX_FRAME_GAP
+        )
         self._clock = clock
         self._history = history  # seconds of pictures the feeds keep, None for no limit
         self._tracks = Trails(keep=history if trails else 2 * LOST, track_cue=True)
@@ -143,14 +149,17 @@ class ShotReplay:
     def on_frame(self, t: float, frame: Frame) -> None:
         """Called by the table feed with every frame and its time."""
         shot = self.detector.update(t, frame)
+        balls = self.detector.found
+        with self._lock:
+            self._ball_counts.push(t, len(balls) - len(balls.near_occlusion | balls.in_pocket_zone))
         cue = None
         try:
-            cue = self._tracks.add(t, self.detector.found)
+            cue = self._tracks.add(t, balls)
         except Exception:  # tracking identities must not stop shot detection
             if not self._tracking_failed:
                 log.exception("ball tracks failed")
             self._tracking_failed = True
-        self._observation = TableObservation(t, frame, self.detector.found, self.detector.table.area, cue)
+        self._observation = TableObservation(t, frame, balls, self.detector.table.area, cue)
         if shot is not None:
             self.add(shot, t)
 
@@ -168,6 +177,23 @@ class ShotReplay:
             return observation
         return None
 
+    def _starting_ball_count(self, clip: Clip, shot_start: float) -> int | None:
+        """Sample near the start of the pre-roll the clip actually shows."""
+        end = min(clip.end, shot_start)
+        if end <= clip.start:
+            return None
+        counts = [(t, count) for t, count in self._ball_counts.between(clip.start, end) if t < shot_start]
+        if not counts:
+            return None
+        samples = [
+            next(
+                (count for t, count in counts if t >= clip.start + (end - clip.start) * fraction),
+                counts[-1][1],
+            )
+            for fraction in (0.10, 0.25, 0.40)
+        ]
+        return int(median(samples))
+
     def add(self, shot: Shot, now: float) -> Clip:
         """A shot has ended: play it from `now`, unless another replay is still playing (see the module)."""
         with self._lock:
@@ -175,6 +201,8 @@ class ShotReplay:
             # A very long shot can start before the oldest picture in memory: start a second after that.
             oldest = None if self._history is None else now - self._history + 1.0
             clip = replace(clip_for(shot, self._shots, self.clip_settings, oldest), key=uuid.uuid4().hex)
+            if clip.starting_balls is None:
+                clip = replace(clip, starting_balls=self._starting_ball_count(clip, shot.start))
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
             if playing is None:
