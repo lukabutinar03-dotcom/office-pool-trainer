@@ -29,7 +29,8 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Protocol
+from tempfile import TemporaryFile
+from typing import Annotated, Protocol
 
 import segno
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -39,10 +40,12 @@ from game_kinds import GAME_KINDS
 from game_recording import LOW_DISK_SPACE, GameRecorder
 from games import Table
 from layout import CueIdentity, table_layout
-from replay_archive import ReplayArchive, SavedReplay
-from replay_export import export_mp4, stream_mp4
+from pydantic import StrictInt
+from replay_archive import REPLAY_LIMIT, MissingReplay, ReplayArchive, SavedReplay
+from replay_export import export_mp4, stream_mp4, write_mp4
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
+from starlette.background import BackgroundTask
 from store import Store
 from window import ScreenWindow
 
@@ -371,6 +374,39 @@ def create_app(
             export_mp4(load_saved_replay(replay_id)),
             media_type="video/mp4",
             headers={"Content-Disposition": f'attachment; filename="shot-{replay_id}.mp4"'},
+        )
+
+    @app.post("/api/shots/saved/export")
+    def export_selected_replays(
+        replay_ids: Annotated[list[StrictInt], Body(min_length=2, max_length=REPLAY_LIMIT)],
+    ) -> StreamingResponse:
+        if len(set(replay_ids)) != len(replay_ids) or any(not 0 < shot < 2**63 for shot in replay_ids):
+            raise HTTPException(422, "Select distinct saved shots.")
+        if archive is None:
+            raise HTTPException(404, "Saved replays are unavailable.")
+
+        # Write a seekable MP4 without holding the completed game video in memory.
+        output = TemporaryFile()
+        try:
+            with archive.selection(replay_ids) as (samples, replays):
+                write_mp4(output, replays, samples)
+            size = output.tell()
+            output.seek(0)
+        except MissingReplay as error:
+            output.close()
+            raise HTTPException(404, f"Replay #{error.args[0]} is no longer available.") from error
+        except BaseException:
+            output.close()
+            raise
+
+        return StreamingResponse(
+            iter(lambda: output.read(256 * 1024), b""),
+            media_type="video/mp4",
+            headers={
+                "Content-Disposition": 'attachment; filename="game-replays.mp4"',
+                "Content-Length": str(size),
+            },
+            background=BackgroundTask(output.close),
         )
 
     @app.post("/api/shots/saved/{replay_id}")

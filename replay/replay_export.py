@@ -1,14 +1,15 @@
 """Export the archived camera views as a synchronized MP4."""
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from io import BytesIO
+from typing import BinaryIO
 
 import av
 import cv2
 import numpy as np
 from frames import Frame, decode
-from replay_archive import SavedReplay
+from replay_archive import CAMERA_FEEDS, SavedReplay
 
 FPS = 30
 PLAYBACK_HEIGHT = 540
@@ -38,54 +39,94 @@ def _playback_frame(jpeg: bytes, reduced: bool) -> Frame:
 
 
 def export_mp4(replay: SavedReplay) -> bytes:
-    return b"".join(_encode_mp4(replay, for_playback=False))
+    with BytesIO() as output:
+        write_mp4(output, (replay,), _camera_samples(replay))
+        return output.getvalue()
 
 
 def stream_mp4(replay: SavedReplay) -> Iterator[bytes]:
-    return _encode_mp4(replay, for_playback=True)
+    with _PlaybackBuffer() as output:
+        yield from _encode_mp4(output, (replay,), _camera_samples(replay), playback=output)
 
 
-def _encode_mp4(replay: SavedReplay, *, for_playback: bool) -> Iterator[bytes]:
-    feeds = [name for name in ("table", "stroke") if replay.frames.get(name)]
-    shapes = [decode(replay.frames[name][0][1]).shape for name in feeds]
+def write_mp4(output: BinaryIO, replays: Iterable[SavedReplay], samples: dict[str, bytes]) -> None:
+    for _ in _encode_mp4(output, replays, samples):
+        pass
+
+
+def _camera_samples(replay: SavedReplay) -> dict[str, bytes]:
+    return {feed: frames[0][1] for feed, frames in replay.frames.items() if frames}
+
+
+def _encode_mp4(
+    output: BinaryIO,
+    replays: Iterable[SavedReplay],
+    samples: dict[str, bytes],
+    *,
+    playback: _PlaybackBuffer | None = None,
+) -> Iterator[bytes]:
+    feeds = [feed for feed in CAMERA_FEEDS if feed in samples]
+    shapes = [decode(samples[feed]).shape for feed in feeds]
     height = shapes[0][0]
-    if for_playback:
+    if playback is not None:
         aspect = sum(width / h for h, width, _ in shapes)
         height = min(height, PLAYBACK_HEIGHT, int(PLAYBACK_WIDTH / aspect))
     height = max(2, height // 2 * 2)
-    widths = [max(2, round(width * height / h / 2) * 2) for h, width, _ in shapes]
-    reduced = [for_playback and h >= height * 2 for h, _, _ in shapes]
-    # The cameras may capture below 30 fps. Reuse the image while the same JPEG is still on screen.
-    previous: dict[str, tuple[bytes, Frame]] = {}
-    output = _PlaybackBuffer() if for_playback else BytesIO()
-    options = {"movflags": "empty_moov+default_base_moof+frag_keyframe+skip_trailer"} if for_playback else {}
-    with output:
-        with av.open(output, mode="w", format="mp4", options=options) as container:
-            codec = {"preset": "veryfast"}
-            if for_playback:
-                # Match the codec advertised to MediaSource in screen.js.
-                codec = {"preset": "ultrafast", "tune": "zerolatency", "profile": "baseline", "level": "4.2"}
-            stream = container.add_stream("libx264", rate=FPS, options=codec)
-            if for_playback:
-                stream.gop_size = 8  # Send a playable fragment about every quarter second of video.
-            stream.width = sum(widths)
-            stream.height = height
-            stream.pix_fmt = "yuv420p"
-            for index in range(max(1, math.ceil(replay.duration * FPS))):
-                views = []
-                for feed, width, use_reduced in zip(feeds, widths, reduced, strict=True):
-                    jpeg = replay.frame(feed, index / FPS)
-                    cached = previous.get(feed)
-                    if cached is None or cached[0] is not jpeg:
-                        view = _playback_frame(jpeg, use_reduced)
-                        if view.shape[:2] != (height, width):
-                            view = cv2.resize(view, (width, height))
-                        cached = previous[feed] = (jpeg, view)
-                    views.append(cached[1])
-                image = np.hstack(views) if len(views) > 1 else views[0]
-                frame = av.VideoFrame.from_ndarray(image, format="bgr24")
+    panels = [
+        (feed, max(2, round(width * height / h / 2) * 2), playback is not None and h >= height * 2)
+        for feed, (h, width, _) in zip(feeds, shapes, strict=True)
+    ]
+    options = {}
+    codec = {"preset": "veryfast"}
+    if playback is not None:
+        options = {"movflags": "empty_moov+default_base_moof+frag_keyframe+skip_trailer"}
+        # Match the codec advertised to MediaSource in screen.js.
+        codec = {"preset": "ultrafast", "tune": "zerolatency", "profile": "baseline", "level": "4.2"}
+    with av.open(output, mode="w", format="mp4", options=options) as container:
+        stream = container.add_stream("libx264", rate=FPS, options=codec)
+        if playback is not None:
+            stream.gop_size = 8  # Send a playable fragment about every quarter second of video.
+        stream.width = sum(width for _, width, _ in panels)
+        stream.height = height
+        stream.pix_fmt = "yuv420p"
+        for replay in replays:
+            for frame in _video_frames(replay, panels, height):
                 container.mux(stream.encode(frame))
-                if isinstance(output, _PlaybackBuffer) and output.tell():
-                    yield output.drain()
-            container.mux(stream.encode())
-        yield output.getvalue()
+                if playback is not None and playback.tell():
+                    yield playback.drain()
+        container.mux(stream.encode())
+    if playback is not None:
+        yield playback.drain()
+
+
+def _video_frames(
+    replay: SavedReplay, panels: list[tuple[str, int, bool]], height: int
+) -> Iterator[av.VideoFrame]:
+    # Reuse the decoded image when a slower camera has no new frame. Missing views stay blank.
+    previous = {feed: (None, np.zeros((height, width, 3), dtype=np.uint8)) for feed, width, _ in panels}
+    for index in range(max(1, math.ceil(replay.duration * FPS))):
+        views = []
+        for feed, width, use_reduced in panels:
+            jpeg = replay.frame(feed, index / FPS)
+            cached_jpeg, view = previous[feed]
+            if jpeg is not None and jpeg is not cached_jpeg:
+                view = _fit_panel(_playback_frame(jpeg, use_reduced), width, height)
+                previous[feed] = jpeg, view
+            views.append(view)
+        image = np.hstack(views) if len(views) > 1 else views[0]
+        yield av.VideoFrame.from_ndarray(image, format="bgr24")
+
+
+def _fit_panel(view: Frame, width: int, height: int) -> Frame:
+    source_height, source_width = view.shape[:2]
+    if (source_width, source_height) == (width, height):
+        return view
+    scale = min(width / source_width, height / source_height)
+    fitted_width = max(1, round(source_width * scale))
+    fitted_height = max(1, round(source_height * scale))
+    resized = cv2.resize(view, (fitted_width, fitted_height))
+    left = (width - fitted_width) // 2
+    top = (height - fitted_height) // 2
+    return cv2.copyMakeBorder(
+        resized, top, height - fitted_height - top, left, width - fitted_width - left, cv2.BORDER_CONSTANT
+    )

@@ -743,21 +743,84 @@ async function watchSavedReplay({ id, duration }) {
   }
 }
 
-async function openSavedReplays() {
+async function downloadReplay(result, filename) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await result.blob());
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+const savedList = savedDialog.querySelector("ul");
+const exportSelected = savedDialog.querySelector(".export-selected");
+let exportingSelection = false;
+let savedListRequest = 0;
+
+function selectedReplayIds() {
+  return Array.from(savedList.querySelectorAll("input:checked"), (input) => Number(input.value));
+}
+
+function updateSelectedExport() {
+  const count = selectedReplayIds().length;
+  exportSelected.disabled = exportingSelection || count < 2;
+  exportSelected.textContent = exportingSelection ? "Exporting…" : `Export selected (${count})`;
+}
+
+savedList.addEventListener("change", updateSelectedExport);
+exportSelected.addEventListener("click", async () => {
+  const ids = selectedReplayIds();
+  if (exportingSelection || ids.length < 2) return;
   const message = savedDialog.querySelector("[role=status]");
-  const list = savedDialog.querySelector("ul");
-  list.replaceChildren();
+  exportingSelection = true;
+  updateSelectedExport();
+  message.textContent = `Preparing ${ids.length} shots as one MP4…`;
+  try {
+    const result = await fetch("/api/shots/saved/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ids),
+    });
+    if (result.status === 404) {
+      const { detail } = await result.json();
+      message.textContent = detail;
+      return;
+    }
+    if (!result.ok) throw new Error();
+    await downloadReplay(result, "game-replays.mp4");
+    message.textContent = "";
+  } catch {
+    message.textContent = "Could not export the selected replays. Try again.";
+  } finally {
+    exportingSelection = false;
+    updateSelectedExport();
+  }
+});
+
+async function openSavedReplays() {
+  const request = ++savedListRequest;
+  const message = savedDialog.querySelector("[role=status]");
+  savedList.replaceChildren();
+  updateSelectedExport();
   message.textContent = "Loading saved replays…";
   savedDialog.showModal();
   try {
     const response = await fetch("/api/shots/saved", { cache: "no-store" });
     if (!response.ok) throw new Error();
     const replays = await response.json();
+    if (request !== savedListRequest || !savedDialog.open) return;
     message.textContent = replays.length ? "" : "No saved replays yet.";
     for (const replay of replays) {
       const item = document.createElement("li");
+      const selection = document.createElement("label");
+      selection.className = "select-replay";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = String(replay.id);
+      checkbox.setAttribute("aria-label", `Select replay #${replay.id}`);
+      selection.append(checkbox);
       const button = document.createElement("button");
       button.type = "button";
+      button.className = "watch-replay";
       const date = savedDate.format(replay.recorded_at * 1000);
       button.textContent = `#${replay.id} · ${date} · ${replay.duration.toFixed(1)} s`;
       button.setAttribute("aria-haspopup", "dialog");
@@ -774,15 +837,12 @@ async function openSavedReplays() {
           const result = await fetch(`/api/shots/saved/${replay.id}/export`);
           if (result.status === 404) {
             item.remove();
+            updateSelectedExport();
             message.textContent = "That replay is no longer available.";
             return;
           }
           if (!result.ok) throw new Error();
-          const link = document.createElement("a");
-          link.href = URL.createObjectURL(await result.blob());
-          link.download = `shot-${replay.id}.mp4`;
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+          await downloadReplay(result, `shot-${replay.id}.mp4`);
         } catch {
           message.textContent = "Could not export this replay. Try again.";
         } finally {
@@ -790,11 +850,13 @@ async function openSavedReplays() {
           download.textContent = "Export MP4";
         }
       });
-      item.append(button, download);
-      list.append(item);
+      item.append(selection, button, download);
+      savedList.append(item);
     }
   } catch {
-    message.textContent = "Could not load saved replays.";
+    if (request === savedListRequest && savedDialog.open) {
+      message.textContent = "Could not load saved replays.";
+    }
   }
 }
 
