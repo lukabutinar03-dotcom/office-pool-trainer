@@ -315,7 +315,25 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 }
 #saved-replays li + li { margin-top: 0.4rem; }
 #saved-replays li { display: flex; gap: 0.4rem; }
-#saved-replays li button:first-child { flex: 1; text-align: left; }
+#saved-replays .watch-replay { flex: 1; text-align: left; }
+#saved-replays .select-replay {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  cursor: pointer;
+}
+#saved-replays input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--live);
+  cursor: inherit;
+}
+#saved-replays footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}
+#saved-replays .export-selected:disabled { opacity: 0.55; }
 :is(#saved-replays, #saved-player) button { min-height: 44px; border-color: var(--line); }
 #saved-player { width: min(105rem, 90vw); cursor: default; }
 #saved-player[open] { display: flex; flex-direction: column; }

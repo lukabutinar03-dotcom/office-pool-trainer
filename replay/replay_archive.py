@@ -25,6 +25,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 ARCHIVE_NAME = "shot-replays.sqlite3"
 REPLAY_LIMIT = 100
+CAMERA_FEEDS = ("table", "stroke")
+
+
+class MissingReplay(LookupError):
+    """A selected shot is no longer in the archive."""
 
 
 class ReplayFeed(Protocol):
@@ -179,20 +184,53 @@ class ReplayArchive:
 
     def load(self, replay_id: int | None) -> SavedReplay | None:
         with self._connect() as db:
-            rows = db.execute(
-                """SELECT replays.id, duration, feed, position, jpeg
-                   FROM replays JOIN frames ON replays.id = frames.replay
-                   WHERE replays.id = COALESCE(?, (SELECT MAX(id) FROM replays))
-                   ORDER BY feed, position""",
-                (replay_id,),
-            )
-            first = rows.fetchone()
-            if first is None:
-                return None
-            frames: dict[str, list[tuple[float, bytes]]] = {}
-            for row in chain((first,), rows):
-                frames.setdefault(row["feed"], []).append((row["position"], row["jpeg"]))
-            return SavedReplay(first["id"], first["duration"], frames)
+            return self._load(db, replay_id)
+
+    @contextmanager
+    def selection(self, replay_ids: list[int]) -> Iterator[tuple[dict[str, bytes], Iterator[SavedReplay]]]:
+        """Read selected shots one at a time from the same snapshot, even during archive rotation."""
+        ordered_ids = sorted(replay_ids)
+        with self._connect() as db:
+            db.execute("BEGIN")
+            samples = {}
+            for replay_id in ordered_ids:
+                if db.execute("SELECT 1 FROM replays WHERE id = ?", (replay_id,)).fetchone() is None:
+                    raise MissingReplay(replay_id)
+                for feed in CAMERA_FEEDS:
+                    if feed in samples:
+                        continue
+                    row = db.execute(
+                        "SELECT jpeg FROM frames WHERE replay = ? AND feed = ? ORDER BY position LIMIT 1",
+                        (replay_id, feed),
+                    ).fetchone()
+                    if row is not None:
+                        samples[feed] = row["jpeg"]
+
+            def replays() -> Iterator[SavedReplay]:
+                for replay_id in ordered_ids:
+                    replay = self._load(db, replay_id)
+                    if replay is None:
+                        raise MissingReplay(replay_id)
+                    yield replay
+
+            yield samples, replays()
+
+    @staticmethod
+    def _load(db: sqlite3.Connection, replay_id: int | None) -> SavedReplay | None:
+        rows = db.execute(
+            """SELECT replays.id, duration, feed, position, jpeg
+               FROM replays JOIN frames ON replays.id = frames.replay
+               WHERE replays.id = COALESCE(?, (SELECT MAX(id) FROM replays))
+               ORDER BY feed, position""",
+            (replay_id,),
+        )
+        first = rows.fetchone()
+        if first is None:
+            return None
+        frames: dict[str, list[tuple[float, bytes]]] = {}
+        for row in chain((first,), rows):
+            frames.setdefault(row["feed"], []).append((row["position"], row["jpeg"]))
+        return SavedReplay(first["id"], first["duration"], frames)
 
     def load_key(self, key: str) -> SavedReplay | None:
         with self._connect() as db:
