@@ -820,9 +820,16 @@ async function openSavedReplays() {
       selection.append(checkbox);
       const button = document.createElement("button");
       button.type = "button";
-      button.className = replay.is_break ? "watch-replay break-replay" : "watch-replay";
+      button.className = "watch-replay";
+      let label = "";
+      if (replay.is_break) {
+        button.className += " break-replay";
+        label = " · Break";
+      } else if (replay.is_last_shot) {
+        button.className += " last-shot-replay";
+        label = " · Last shot";
+      }
       const date = savedDate.format(replay.recorded_at * 1000);
-      const label = replay.is_break ? " · Break" : "";
       button.textContent = `#${replay.id}${label} · ${date} · ${replay.duration.toFixed(1)} s`;
       button.setAttribute("aria-haspopup", "dialog");
       button.addEventListener("click", () => watchSavedReplay(replay));

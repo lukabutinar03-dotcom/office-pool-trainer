@@ -341,6 +341,12 @@ body.pointer button:not(:disabled) { cursor: pointer; }
   color: #24200f;
 }
 #saved-replays button.break-replay:hover:not(:disabled) { background: #ffec9f; }
+#saved-replays button.last-shot-replay {
+  border-color: #9dcfff;
+  background: #9dcfff;
+  color: #122335;
+}
+#saved-replays button.last-shot-replay:hover:not(:disabled) { background: #c4e3ff; }
 #saved-player { width: min(105rem, 90vw); cursor: default; }
 #saved-player[open] { display: flex; flex-direction: column; }
 #saved-player video { width: 100%; min-height: 0; max-height: 65vh; background: #000; }
