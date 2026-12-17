@@ -210,11 +210,13 @@ To make a game recap, check two or more shots in **Saved replays** and click **E
 The MP4 plays the checked clips oldest first and skips the time between them.
 If the camera framing changed between shots, black borders preserve each clip's aspect ratio.
 
-On the table PC, open **Game recordings** and choose **Start recording** before the break. To hide ball
-trails on the table screen's automatic shot replays during the recording, uncheck **Show ball trails on shot
-replays** before starting. The full-game MP4 always uses clean overhead footage. Choose
-**Stop recording** after the last shot, then **Download MP4**. The overhead camera records continuously
-while the indicator is on, including between shots and during unscored games. Recordings stay in
+On the table PC, open the table screen using `localhost`. From another PC on the office network, open
+`/screen` at the address shown beside the QR code. Choose **Game recordings → Start recording**.
+You can start while the scoreboard says **Table’s free**. To hide
+ball trails on the table screen's automatic shot replays during the recording, uncheck **Show ball trails on
+shot replays** before starting. The full-game MP4 always uses clean overhead footage. Choose
+**Stop recording** when you're done. On the table PC, open **Game recordings** and choose **Download MP4**.
+The overhead camera records continuously while the indicator is on, including between shots. Recordings stay in
 `game-recordings` inside the data folder. If the camera stops delivering frames or disk space runs
 low, the app ends the recording and labels any saved footage as partial. Recording requires at least
 1 GiB of free space for scores and saved replays, plus 64 MiB to finish the MP4. Download recordings
