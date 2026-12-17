@@ -41,7 +41,7 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         now = start + 0.75
         table.add_frame(table_last)
         now = start + 1
-        keys.append(shots.add(Shot(start + 0.5, start + 0.75), now).key)
+        keys.append(shots.add(Shot(start + 0.5, start + 0.75, is_break=i == 1), now).key)
     archive.close()
 
     # Restart with empty buffers, a fresh monotonic clock and no configured stroke camera.
@@ -52,7 +52,9 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
     app = create_app(table, shots=shots, clock=clock, archive=archive)
     client = TestClient(app)
     try:
-        assert [row["id"] for row in client.get("/api/shots/saved").json()] == list(range(101, 1, -1))
+        clips = client.get("/api/shots/saved").json()
+        assert [row["id"] for row in clips] == list(range(101, 1, -1))
+        assert [row["is_break"] for row in clips] == [False] * 99 + [True]
         assert client.post("/api/shots/saved/1").status_code == 404
         assert client.post("/api/shots/saved/2").json() == {"replaying": True}
         assert client.get("/api/status").json()["shots"]["replay"] == {
@@ -81,6 +83,21 @@ def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
         assert not shots.replay_by_key(keys[0])  # the deleted clip must not play another shot
         assert shots.replay_by_key(keys[1])
         assert client.get("/api/status").json()["shots"]["replay"]["shot"] == 2
+    finally:
+        archive.close()
+
+
+def test_replays_saved_before_break_detection_have_no_break_label(tmp_path):
+    database = tmp_path / "replays.sqlite3"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "CREATE TABLE replays (id INTEGER PRIMARY KEY, recorded_at REAL NOT NULL, "
+            "duration REAL NOT NULL, replay_key TEXT)"
+        )
+        db.execute("INSERT INTO replays VALUES (1, 123, 2, 'old-clip')")
+    archive = ReplayArchive(database, ())
+    try:
+        assert archive.list() == [{"id": 1, "recorded_at": 123.0, "duration": 2.0, "is_break": False}]
     finally:
         archive.close()
 

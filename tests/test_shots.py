@@ -429,6 +429,31 @@ def test_shots_one_after_another():
     assert len(found) == 2
 
 
+@pytest.mark.parametrize("rows", [(1, 2, 3, 2, 1), (1, 2, 3, 4, 5)])
+@pytest.mark.parametrize(("racked", "scatters"), [(True, False), (True, True), (False, False)])
+def test_break_tag_requires_a_packed_rack_to_scatter(monkeypatch, rows, racked, scatters):
+    rack = np.array(
+        [
+            (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
+            for row, count in enumerate(rows)
+            for col in range(count)
+        ]
+    )
+    index = np.arange(len(rack))
+    spread = np.column_stack((90 + (index % 5) * 55, 190 + (index // 5) * 40))
+    start = rack if racked else spread
+    finish = spread if scatters else start
+    initial = Balls(np.vstack((start, [310, 260])), 12)
+    moving = [
+        Balls(np.vstack((start + (finish - start) * i / 30, [310 + 3 * i, 260])), 12) for i in range(1, 31)
+    ]
+    observations = iter([initial] * 60 + moving + [moving[-1]] * 90)
+    monkeypatch.setattr("shots.find_balls", lambda *args: next(observations))
+    _, found = run([table()] * 180)
+    assert len(found) == 1
+    assert found[0][1].is_break is scatters
+
+
 def test_the_ball_must_stay_still_for_still_seconds_to_end_a_shot():
     # The ball stops for 1 s (less than --shot-still), then rolls on: still one shot.
     on = rolling(1, x0=250, distance=100)

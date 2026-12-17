@@ -93,6 +93,8 @@ class ReplayArchive:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(replays)")}
             if "replay_key" not in columns:
                 db.execute("ALTER TABLE replays ADD COLUMN replay_key TEXT")
+            if "is_break" not in columns:
+                db.execute("ALTER TABLE replays ADD COLUMN is_break INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS replay_keys ON replays (replay_key)")
         self._latest_saved: tuple[Clip, int] | None = None
         self._stopping = threading.Event()
@@ -151,8 +153,8 @@ class ReplayArchive:
 
             with self._connect() as db, db:
                 replay = db.execute(
-                    "INSERT INTO replays (recorded_at, duration, replay_key) VALUES (?, ?, ?)",
-                    (recorded_at, clip.duration, clip.key),
+                    "INSERT INTO replays (recorded_at, duration, replay_key, is_break) VALUES (?, ?, ?, ?)",
+                    (recorded_at, clip.duration, clip.key, clip.is_break),
                 ).lastrowid
                 db.executemany(
                     "INSERT INTO frames (replay, feed, position, jpeg) VALUES (?, ?, ?, ?)",
@@ -171,8 +173,10 @@ class ReplayArchive:
     def list(self) -> list[dict]:
         with self._connect() as db:
             return [
-                dict(row)
-                for row in db.execute("SELECT id, recorded_at, duration FROM replays ORDER BY id DESC")
+                dict(row, is_break=bool(row["is_break"]))
+                for row in db.execute(
+                    "SELECT id, recorded_at, duration, is_break FROM replays ORDER BY id DESC"
+                )
             ]
 
     def load_last(self, clip: Clip | None) -> SavedReplay | None:

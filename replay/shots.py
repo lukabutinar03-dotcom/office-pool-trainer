@@ -65,6 +65,10 @@ MAX_CLUSTER_BALLS = 22  # a full snooker set
 MIN_CLUSTER_COVERAGE = 0.7  # only keep a partial split if most of the patch can be explained by balls
 RACK_ROWS = 5
 RACK_BALLS = RACK_ROWS * (RACK_ROWS + 1) // 2
+# A 9-ball rack with one missed detection can still show a dense, near-touching pack.
+BREAK_MIN_PACK = 8
+BREAK_PACK_RADIUS = 2.6  # ball widths from a ball near the middle of the rack
+BREAK_NEIGHBOUR = 1.4  # ball widths between neighbouring centres
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
@@ -117,6 +121,7 @@ class Shot:
     start: float
     end: float
     replay_key: str | None = field(default=None, compare=False)
+    is_break: bool = field(default=False, compare=False)
 
     @property
     def duration(self) -> float:
@@ -145,6 +150,29 @@ class Balls:
 
 
 NO_BALLS = Balls(np.zeros((0, 2)), 0.0)
+
+
+def packed_rack(balls: Balls) -> np.ndarray:
+    """Find a compact group of near-touching balls before the shot."""
+    excluded = balls.near_occlusion | balls.in_pocket_zone
+    centres = np.delete(balls.centres, sorted(excluded), axis=0)
+    if len(centres) < BREAK_MIN_PACK or not balls.width:
+        return NO_BALLS.centres
+    distances = np.linalg.norm(centres[:, None] - centres, axis=-1) / balls.width
+    packed = (distances <= BREAK_NEIGHBOUR).sum(axis=1) >= 3  # itself and two neighbours
+    groups = (distances <= BREAK_PACK_RADIUS) & packed
+    largest = groups[groups.sum(axis=1).argmax()]
+    return centres[largest] if largest.sum() >= BREAK_MIN_PACK else NO_BALLS.centres
+
+
+def rack_scattered(before: np.ndarray, after: Balls, width: float) -> bool:
+    """Check that the rack lost balls from its original spots and balls are visible elsewhere."""
+    minimum = (len(before) + 1) // 2
+    centres = np.delete(after.centres, sorted(after.near_occlusion | after.in_pocket_zone), axis=0)
+    if not minimum or len(centres) < minimum:
+        return False
+    occupied = np.linalg.norm(before[:, None] - centres, axis=-1) <= 0.65 * width
+    return bool((~occupied.any(axis=1)).sum() >= minimum and (~occupied.any(axis=0)).sum() >= minimum)
 
 
 def shrink(frame: Frame, width: int) -> Frame:
@@ -834,6 +862,7 @@ class ShotDetector:
         self._tracker = BallTracker(self.settings, table)
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
+        self._before_shot = NO_BALLS
         self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
@@ -849,6 +878,7 @@ class ShotDetector:
 
     def update(self, t: float, frame: Frame) -> Shot | None:
         balls, moved = self._tracker.measure(t, frame)
+        previous = self.found
         self.found = balls
         self.balls = len(balls)
         if moved is None:  # nothing to compare with: start afresh
@@ -860,10 +890,14 @@ class ShotDetector:
         if moved:
             if self._start is None:
                 self._start = t
+                self._before_shot = previous
             self._last_motion = t
             return None
         if self._start is None or t - self._last_motion < s.still:
             return None
         shot = Shot(self._start, self._last_motion)
         self._start = None
-        return shot if s.shortest <= shot.duration <= s.longest else None
+        if not s.shortest <= shot.duration <= s.longest:
+            return None
+        before = self._before_shot
+        return replace(shot, is_break=rack_scattered(packed_rack(before), balls, before.width))

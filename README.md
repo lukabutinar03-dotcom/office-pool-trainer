@@ -204,7 +204,8 @@ to 0.75×, 0.5×, or 0.25×, or return to normal speed with 1×. Choose **Export
 download it at full resolution. Both videos show the recorded ball trails and the stroke camera view
 when available. The app saves detected shots automatically when it has footage. The list shows the newest
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
-**Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
+New clips in which the overhead camera detects a pool rack scattering are highlighted in yellow and
+labelled **Break**. **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
 To make a game recap, check two or more shots in **Saved replays** and click **Export selected**.
 The MP4 plays the checked clips oldest first and skips the time between them.

@@ -45,6 +45,7 @@ class Clip:
     start: float
     end: float
     key: str | None = field(default=None, compare=False)
+    is_break: bool = False
 
     @property
     def duration(self) -> float:
@@ -56,7 +57,9 @@ def clip_for(shot: Shot, number: int, settings: ClipSettings, oldest: float | No
     start = shot.start - settings.before
     if oldest is not None:
         start = max(start, oldest)
-    return Clip(number, start, min(shot.end + settings.after, start + settings.longest))
+    return Clip(
+        number, start, min(shot.end + settings.after, start + settings.longest), is_break=shot.is_break
+    )
 
 
 @dataclass(frozen=True)

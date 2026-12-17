@@ -70,7 +70,7 @@ async function testSelectionExport() {
       if (requests.length === 1) return oldList;
       return {
         ok: true,
-        json: async () => [3, 2, 1].map((id) => ({ id, recorded_at: 1700000000, duration: 1 })),
+        json: async () => [3, 2, 1].map((id) => ({ id, recorded_at: 1700000000, duration: 1, is_break: id === 2 })),
         blob: async () => ({}),
       };
     },
@@ -83,6 +83,10 @@ async function testSelectionExport() {
   await firstOpen;
   const boxes = list.items.map((item) => item.items[0].items[0]);
   assert.deepEqual(boxes.map((box) => box.value), ['3', '2', '1']);
+  const [regular, breakClip] = list.items.map((item) => item.items[1]);
+  assert.equal(regular.className, 'watch-replay');
+  assert.equal(breakClip.className, 'watch-replay break-replay');
+  assert.match(breakClip.textContent, /^#2 · Break · /);
   boxes[0].checked = true;
   list.dispatchEvent(new Event('change'));
   assert.equal(exportButton.disabled, true);
