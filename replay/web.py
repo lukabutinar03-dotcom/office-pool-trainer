@@ -43,6 +43,7 @@ from options import (  # noqa: E402
     table_camera_key,
 )
 from replay_archive import ARCHIVE_NAME, ReplayArchive  # noqa: E402
+from score_backups import ScoreBackups  # noqa: E402
 from shot_replay import ShotReplay  # noqa: E402
 from shots import ShotDetector  # noqa: E402
 from store import DB_NAME, Store  # noqa: E402
@@ -177,6 +178,7 @@ def main() -> None:
 
     table, stroke = make_feeds(args, history=args.history, on_table_frame=on_table_frame)
     store = Store(Path(args.data) / DB_NAME)
+    backups = ScoreBackups(store.path)
     games = Table(store, shots, default_kind=args.game)
     remote = remote_url(args.host, args.port, args.remote_url)
     quality = args.jpeg_quality or 85
@@ -198,6 +200,7 @@ def main() -> None:
     # log_config=None: uvicorn logs through our handlers (console or file). Streams never end by themselves,
     # so don't wait long for them when stopping.
     try:
+        backups.start()
         uvicorn.run(
             app,
             host=args.host,
@@ -208,6 +211,7 @@ def main() -> None:
             timeout_graceful_shutdown=2,
         )
     finally:
+        backups.close()
         recorder.close()
         archive.close()
         store.close()

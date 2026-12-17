@@ -24,6 +24,7 @@ under the app directory for manual recovery.
 | `C:\apps\office-pool-trainer\deployed-version.txt` | Commit from the last successful deployment |
 | `C:\apps\office-pool-trainer\data` | Local app data, kept across deployments and outside git |
 | `C:\apps\office-pool-trainer\data\pool-trainer.sqlite3` | Players, games, scores, tournaments and app settings |
+| `C:\apps\office-pool-trainer\data\backups` | The 14 latest daily snapshots of the score database |
 | `C:\apps\office-pool-trainer\data\shot-replays.sqlite3` | Archive of the latest 100 saved replays |
 | `C:\apps\office-pool-trainer\data\table.json` | Table calibration, paired with `table-empty.png`. If the camera moves or the lighting changes permanently, delete `table.json` and restart the app task with the lamp on and the table clear. See [how calibration works](shot-detection.md#how-it-works) |
 | `C:\apps\office-pool-trainer\data\sounds` | Sound files of your own for the screen, such as `foul.mp3` (see [Sounds of your own](#sounds-of-your-own)) |
@@ -104,6 +105,36 @@ Start-ScheduledTask -TaskName OfficePoolTrainer
 ```
 
 If the app still fails to start, check `logs\web.log` in the install folder.
+
+## Score backups and recovery
+
+The app saves one snapshot per local calendar day while it is running. It checks at startup and every
+five minutes. Filenames are dated, for example `pool-trainer-2026-12-17.sqlite3`. SQLite includes committed
+scores from the running app, and the app checks each snapshot before publishing it. The snapshot contains
+players, games, scores, fouls, tournaments and settings. Replay footage and full-game recordings are stored
+in separate files.
+
+To keep a copy off the PC, create a private folder dedicated to these backups on a different machine
+or a removable drive you can take away. The account that runs the app needs write access to that folder.
+In `data`, create a UTF-8 file named `score-backup-copy.txt` containing only the folder's absolute
+Windows path or UNC path, without quotes. The app picks up the file on its next check, verifies each
+copied snapshot, and keeps the latest 14 in the copy folder. If the folder goes offline, local snapshots
+continue and the app retries the copy. Check `logs\web.log` and confirm that a dated file appears in
+the copy folder. Keep the snapshots private because they contain player names.
+
+Rotation counts verified snapshots. If today's local snapshot is damaged, the app takes a fresh one
+from the live database. If an off-PC copy is damaged, the app replaces it when a verified local
+snapshot for that date is available.
+
+To restore a verified snapshot on the table PC:
+
+1. Stop the `OfficePoolTrainer` task in Task Scheduler and wait until it has stopped. Use the name you
+   configured at setup if it differs.
+2. Move the current `pool-trainer.sqlite3` and any accompanying `pool-trainer.sqlite3-wal` and
+   `pool-trainer.sqlite3-shm` files together to a separate folder for safekeeping.
+3. Copy the chosen dated snapshot into `data` and name the copy `pool-trainer.sqlite3`.
+4. Start the task and check the players, scores and game history. The restored database reflects the
+   moment that snapshot was taken. Keep the previous files until you've confirmed the restore.
 
 ## Sounds of your own
 The screen makes its own sounds, but plays a file instead when there is one in

@@ -59,7 +59,8 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 - [x] Second version, step 3: the phone remote, players and games
 - [x] Second version, step 4: the score, fouls and turns
 - [x] Second version: ball tracking and trails on replays
-- [ ] Second version: leaderboard with ratings and daily backups
+- [x] Second version: [daily score backups](docs/deployment.md#score-backups-and-recovery)
+- [ ] Second version: leaderboard with ratings
 - [ ] Third version: automatic drill scoring and shot stats
 
 ## How you can help

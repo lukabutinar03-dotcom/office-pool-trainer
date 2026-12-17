@@ -21,6 +21,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Save and verify daily score backups, with an optional copy off the table PC (#154).
 - Highlight detected pool breaks in yellow and the latest shot before each break that starts with two or three visible balls in blue in **Saved replays** (#152).
 - Start and stop overhead recordings from another PC on the office network (#150).
 - Select saved shots and export them as one MP4 in recording order, preserving each camera view's aspect ratio (#148).
