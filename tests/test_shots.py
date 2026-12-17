@@ -1,7 +1,16 @@
 import cv2
 import numpy as np
 import pytest
-from shots import Balls, ShotDetector, ShotSettings, along_cue, find_balls, moved_balls
+from shots import (
+    Balls,
+    BallTracker,
+    ShotDetector,
+    ShotSettings,
+    along_cue,
+    find_balls,
+    moved_balls,
+    packed_rack,
+)
 from table_area import LEARN_SECONDS, LEARN_STEP, TableLock
 
 FPS = 30
@@ -431,7 +440,7 @@ def test_shots_one_after_another():
 
 @pytest.mark.parametrize("rows", [(1, 2, 3, 2, 1), (1, 2, 3, 4, 5)])
 @pytest.mark.parametrize(("racked", "scatters"), [(True, False), (True, True), (False, False)])
-def test_break_tag_requires_a_packed_rack_to_scatter(monkeypatch, rows, racked, scatters):
+def test_break_tag_uses_the_pre_shot_rack(monkeypatch, rows, racked, scatters):
     rack = np.array(
         [
             (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
@@ -451,7 +460,37 @@ def test_break_tag_requires_a_packed_rack_to_scatter(monkeypatch, rows, racked, 
     monkeypatch.setattr("shots.find_balls", lambda *args: next(observations))
     _, found = run([table()] * 180)
     assert len(found) == 1
-    assert found[0][1].is_break is scatters
+    assert found[0][1].is_break is racked
+
+
+def test_cluster_with_several_loose_balls_is_not_a_ready_rack():
+    cluster = [
+        (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
+        for row, count in enumerate((1, 2, 3, 2, 1))
+        for col in range(count)
+    ]
+    loose = [(100, 140), (250, 190), (300, 225)]
+    assert not len(packed_rack(Balls(np.array([*cluster, *loose]), 12)))
+
+
+def test_intermittent_rack_sightings_do_not_tag_a_break(monkeypatch):
+    rows = (1, 2, 3, 2, 1)
+    positions = np.array(
+        [
+            (180 + (col - (count - 1) / 2) * 12, 100 + row * 10)
+            for row, count in enumerate(rows)
+            for col in range(count)
+        ]
+    )
+    packed = Balls(positions, 12)
+    loose = Balls(positions * 2, 12)
+    observations = iter([packed, packed, loose, packed, loose, packed])
+    monkeypatch.setattr("shots.find_balls", lambda *args: next(observations))
+    tracker = BallTracker(ShotSettings())
+    frame = table()
+    for i in range(6):
+        tracker.measure(i / FPS, frame)
+    assert not tracker.rack_before(6 / FPS)
 
 
 def test_the_ball_must_stay_still_for_still_seconds_to_end_a_shot():

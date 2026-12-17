@@ -69,6 +69,7 @@ RACK_BALLS = RACK_ROWS * (RACK_ROWS + 1) // 2
 BREAK_MIN_PACK = 8
 BREAK_PACK_RADIUS = 2.6  # ball widths from a ball near the middle of the rack
 BREAK_NEIGHBOUR = 1.4  # ball widths between neighbouring centres
+BREAK_PACK_SHARE = 0.8  # most visible balls belong to the rack before a break
 DIFF_SURROUND_SCALE = 8 / 3  # keep a rack from dominating the estimate of the lighting change
 # The cue is several ball widths long, even when only a ball-sized patch lies inside the search area.
 CUE_LINE_LENGTH = 5.0  # multiples of the smallest ball diameter
@@ -162,17 +163,8 @@ def packed_rack(balls: Balls) -> np.ndarray:
     packed = (distances <= BREAK_NEIGHBOUR).sum(axis=1) >= 3  # itself and two neighbours
     groups = (distances <= BREAK_PACK_RADIUS) & packed
     largest = groups[groups.sum(axis=1).argmax()]
-    return centres[largest] if largest.sum() >= BREAK_MIN_PACK else NO_BALLS.centres
-
-
-def rack_scattered(before: np.ndarray, after: Balls, width: float) -> bool:
-    """Check that the rack lost balls from its original spots and balls are visible elsewhere."""
-    minimum = (len(before) + 1) // 2
-    centres = np.delete(after.centres, sorted(after.near_occlusion | after.in_pocket_zone), axis=0)
-    if not minimum or len(centres) < minimum:
-        return False
-    occupied = np.linalg.norm(before[:, None] - centres, axis=-1) <= 0.65 * width
-    return bool((~occupied.any(axis=1)).sum() >= minimum and (~occupied.any(axis=0)).sum() >= minimum)
+    needed = max(BREAK_MIN_PACK, BREAK_PACK_SHARE * len(centres))
+    return centres[largest] if largest.sum() >= needed else NO_BALLS.centres
 
 
 def shrink(frame: Frame, width: int) -> Frame:
@@ -786,6 +778,20 @@ class BallTracker:
         self._recent.clear()
         self._handled.clear()
 
+    def rack_before(self, t: float) -> bool:
+        """Look for a consistently visible rack just before motion starts."""
+        earlier = [(time, balls) for time, balls, _ in self._recent if time < t]
+        recent = [balls for time, balls in earlier if time >= t - self.settings.gap]
+        if len(recent) < 3:
+            recent = [balls for _, balls in earlier[-3:]]
+        needed = min(3, len(recent))
+        consecutive = 0
+        for balls in recent:
+            consecutive = consecutive + 1 if len(packed_rack(balls)) else 0
+            if consecutive >= needed:
+                return True
+        return False
+
     def with_handling(self, t: float, balls: Balls, previous: Balls, comparison: Balls) -> Balls:
         """A ball appearing by a hand can keep rolling or bump another ball after release."""
         handled = self._handled
@@ -862,7 +868,7 @@ class ShotDetector:
         self._tracker = BallTracker(self.settings, table)
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
-        self._before_shot = NO_BALLS
+        self._is_break = False
         self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
@@ -878,7 +884,6 @@ class ShotDetector:
 
     def update(self, t: float, frame: Frame) -> Shot | None:
         balls, moved = self._tracker.measure(t, frame)
-        previous = self.found
         self.found = balls
         self.balls = len(balls)
         if moved is None:  # nothing to compare with: start afresh
@@ -890,14 +895,11 @@ class ShotDetector:
         if moved:
             if self._start is None:
                 self._start = t
-                self._before_shot = previous
+                self._is_break = self._tracker.rack_before(t)
             self._last_motion = t
             return None
         if self._start is None or t - self._last_motion < s.still:
             return None
-        shot = Shot(self._start, self._last_motion)
+        shot = Shot(self._start, self._last_motion, is_break=self._is_break)
         self._start = None
-        if not s.shortest <= shot.duration <= s.longest:
-            return None
-        before = self._before_shot
-        return replace(shot, is_break=rack_scattered(packed_rack(before), balls, before.width))
+        return shot if s.shortest <= shot.duration <= s.longest else None

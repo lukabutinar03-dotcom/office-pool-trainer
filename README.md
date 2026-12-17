@@ -204,7 +204,7 @@ to 0.75×, 0.5×, or 0.25×, or return to normal speed with 1×. Choose **Export
 download it at full resolution. Both videos show the recorded ball trails and the stroke camera view
 when available. The app saves detected shots automatically when it has footage. The list shows the newest
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
-When the overhead camera detects a pool rack scattering, the clip is labelled **Break** in yellow. Only
+When the overhead camera detects a packed rack just before a shot, the clip is labelled **Break** in yellow. Only
 the first of consecutive break detections gets the label. The preceding clip is labelled **Last shot**
 in blue. **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
