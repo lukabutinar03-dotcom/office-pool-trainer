@@ -135,7 +135,8 @@ def test_selected_export_joins_only_checked_shots_in_recording_order(tmp_path):
     try:
         for shot, level, duration in [(1, 30, 0.5), (2, 80, 0.75), (3, 140, 0.25)]:
             now = shot * 2.0
-            table.add_frame(np.full((32, 48, 3), level, np.uint8))
+            table_width = 32 if shot == 3 else 48
+            table.add_frame(np.full((32, table_width, 3), level, np.uint8))
             if shot == 3:
                 stroke.add_frame(np.full((16, 16, 3), 200, np.uint8))
             archive.record(Clip(shot, now, now + duration), now + duration)
@@ -163,7 +164,8 @@ def test_selected_export_joins_only_checked_shots_in_recording_order(tmp_path):
     for i, frame in enumerate(frames):
         image = frame.to_ndarray(format="bgr24")
         assert image.shape[:2] == (32, 80)
-        assert image[8, 8].mean() == pytest.approx(30 if i < 15 else 140, abs=8)
+        assert image[8, 24].mean() == pytest.approx(30 if i < 15 else 140, abs=8)
+        assert image[8, 2].mean() == pytest.approx(30 if i < 15 else 0, abs=8)
         assert image[8, 64].mean() == pytest.approx(0 if i < 15 else 200, abs=8)
 
 

@@ -208,6 +208,7 @@ shots first and survives restarts. When a new replay is saved beyond the 100-rep
 
 To make a game recap, check two or more shots in **Saved replays** and click **Export selected**.
 The MP4 plays the checked clips oldest first and skips the time between them.
+If the camera framing changed between shots, black borders preserve each clip's aspect ratio.
 
 On the table PC, open **Game recordings** and choose **Start recording** before the break. To hide ball
 trails on the table screen's automatic shot replays during the recording, uncheck **Show ball trails on shot

@@ -53,6 +53,8 @@ async function testSelectionExport() {
   const page = new Element({ '#saved-replays': dialog, '#saved-player': player });
   const requests = [];
   const links = [];
+  let releaseOldList;
+  const oldList = new Promise((resolve) => { releaseOldList = resolve; });
   page.createElement = (tag) => {
     const element = new Element();
     if (tag === 'a') element.click = () => links.push(element.download);
@@ -65,6 +67,7 @@ async function testSelectionExport() {
     setTimeout: () => {},
     fetch: async (url, options) => {
       requests.push({ url, options });
+      if (requests.length === 1) return oldList;
       return {
         ok: true,
         json: async () => [3, 2, 1].map((id) => ({ id, recorded_at: 1700000000, duration: 1 })),
@@ -72,8 +75,14 @@ async function testSelectionExport() {
       };
     },
   });
-  await vm.runInContext(source.replace(/poll\(\);\s*$/, 'openSavedReplays();'), context);
+  vm.runInContext(source.replace(/poll\(\);\s*$/, ''), context);
+  const firstOpen = vm.runInContext('openSavedReplays()', context);
+  dialog.open = false;
+  await vm.runInContext('openSavedReplays()', context);
+  releaseOldList({ ok: true, json: async () => [{ id: 2, recorded_at: 1700000000, duration: 1 }] });
+  await firstOpen;
   const boxes = list.items.map((item) => item.items[0].items[0]);
+  assert.deepEqual(boxes.map((box) => box.value), ['3', '2', '1']);
   boxes[0].checked = true;
   list.dispatchEvent(new Event('change'));
   assert.equal(exportButton.disabled, true);
@@ -84,9 +93,9 @@ async function testSelectionExport() {
   exportButton.dispatchEvent(new Event('click'));
   assert.equal(exportButton.disabled, true);
   await new Promise(setImmediate);
-  assert.equal(requests[1].url, '/api/shots/saved/export');
-  assert.equal(requests[1].options.method, 'POST');
-  assert.deepEqual(JSON.parse(requests[1].options.body), [3, 1]);
+  assert.equal(requests[2].url, '/api/shots/saved/export');
+  assert.equal(requests[2].options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests[2].options.body), [3, 1]);
   assert.deepEqual(links, ['game-replays.mp4']);
   assert.equal(exportButton.disabled, false);
 }

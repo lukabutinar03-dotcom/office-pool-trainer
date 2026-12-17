@@ -110,10 +110,23 @@ def _video_frames(
             jpeg = replay.frame(feed, index / FPS)
             cached_jpeg, view = previous[feed]
             if jpeg is not None and jpeg is not cached_jpeg:
-                view = _playback_frame(jpeg, use_reduced)
-                if view.shape[:2] != (height, width):
-                    view = cv2.resize(view, (width, height))
+                view = _fit_panel(_playback_frame(jpeg, use_reduced), width, height)
                 previous[feed] = jpeg, view
             views.append(view)
         image = np.hstack(views) if len(views) > 1 else views[0]
         yield av.VideoFrame.from_ndarray(image, format="bgr24")
+
+
+def _fit_panel(view: Frame, width: int, height: int) -> Frame:
+    source_height, source_width = view.shape[:2]
+    if (source_width, source_height) == (width, height):
+        return view
+    scale = min(width / source_width, height / source_height)
+    fitted_width = max(1, round(source_width * scale))
+    fitted_height = max(1, round(source_height * scale))
+    resized = cv2.resize(view, (fitted_width, fitted_height))
+    left = (width - fitted_width) // 2
+    top = (height - fitted_height) // 2
+    return cv2.copyMakeBorder(
+        resized, top, height - fitted_height - top, left, width - fitted_width - left, cv2.BORDER_CONSTANT
+    )

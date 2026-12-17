@@ -754,6 +754,7 @@ async function downloadReplay(result, filename) {
 const savedList = savedDialog.querySelector("ul");
 const exportSelected = savedDialog.querySelector(".export-selected");
 let exportingSelection = false;
+let savedListRequest = 0;
 
 function selectedReplayIds() {
   return Array.from(savedList.querySelectorAll("input:checked"), (input) => Number(input.value));
@@ -796,6 +797,7 @@ exportSelected.addEventListener("click", async () => {
 });
 
 async function openSavedReplays() {
+  const request = ++savedListRequest;
   const message = savedDialog.querySelector("[role=status]");
   savedList.replaceChildren();
   updateSelectedExport();
@@ -805,6 +807,7 @@ async function openSavedReplays() {
     const response = await fetch("/api/shots/saved", { cache: "no-store" });
     if (!response.ok) throw new Error();
     const replays = await response.json();
+    if (request !== savedListRequest || !savedDialog.open) return;
     message.textContent = replays.length ? "" : "No saved replays yet.";
     for (const replay of replays) {
       const item = document.createElement("li");
@@ -851,7 +854,9 @@ async function openSavedReplays() {
       savedList.append(item);
     }
   } catch {
-    message.textContent = "Could not load saved replays.";
+    if (request === savedListRequest && savedDialog.open) {
+      message.textContent = "Could not load saved replays.";
+    }
   }
 }
 

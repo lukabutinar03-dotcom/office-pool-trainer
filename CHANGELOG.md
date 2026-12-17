@@ -21,7 +21,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
-- Select saved shots and export them as one MP4 in recording order (#148).
+- Select saved shots and export them as one MP4 in recording order, preserving each camera view's aspect ratio (#148).
 - Option to hide ball trails on automatic shot replays while recording a full game (#146).
 - Record a full game from the overhead camera and download it as an MP4, including play between automatic replays (#140).
 - Quick live shot controls for WPA pool, with manual entry and optional camera replay (#116).
