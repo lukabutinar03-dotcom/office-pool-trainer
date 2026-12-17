@@ -127,6 +127,48 @@ def test_export_downloads_timed_video_without_starting_playback(tmp_path, with_s
         video.release()
 
 
+def test_selected_export_joins_only_checked_shots_in_recording_order(tmp_path):
+    now = 0.0
+    table = Feed("table", lambda: None, delay=1, history=10, clock=lambda: now)
+    stroke = Feed("stroke", lambda: None, delay=1, history=10, clock=lambda: now)
+    archive = ReplayArchive(tmp_path / "replays.sqlite3", (table, stroke))
+    try:
+        for shot, level, duration in [(1, 30, 0.5), (2, 80, 0.75), (3, 140, 0.25)]:
+            now = shot * 2.0
+            table_width = 32 if shot == 3 else 48
+            table.add_frame(np.full((32, table_width, 3), level, np.uint8))
+            if shot == 3:
+                stroke.add_frame(np.full((16, 16, 3), 200, np.uint8))
+            archive.record(Clip(shot, now, now + duration), now + duration)
+    finally:
+        archive.close()
+
+    client = TestClient(create_app(table, archive=archive))
+    path = "/api/shots/saved/export"
+    for ids in ([], [1], [1, 1], [1, False], [1, 2**63]):
+        assert client.post(path, json=ids).status_code == 422
+    missing = client.post(path, json=[1, 4])
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Replay #4 is no longer available."}
+
+    response = client.post(path, json=[3, 1])
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "video/mp4"
+    assert response.headers["content-disposition"] == 'attachment; filename="game-replays.mp4"'
+    assert client.get("/api/status").json()["shots"]["replay"] is None
+    with av.open(BytesIO(response.content)) as video:
+        frames = list(video.decode(video=0))
+    # Each clip is cut at its archived duration; inter-shot gaps and unchecked clips are omitted.
+    assert len(frames) == 23
+    assert [frame.time for frame in frames] == pytest.approx([i / 30 for i in range(len(frames))])
+    for i, frame in enumerate(frames):
+        image = frame.to_ndarray(format="bgr24")
+        assert image.shape[:2] == (32, 80)
+        assert image[8, 24].mean() == pytest.approx(30 if i < 15 else 140, abs=8)
+        assert image[8, 2].mean() == pytest.approx(30 if i < 15 else 0, abs=8)
+        assert image[8, 64].mean() == pytest.approx(0 if i < 15 else 200, abs=8)
+
+
 @pytest.mark.parametrize("with_stroke", [False, True])
 def test_saved_player_gets_smaller_video_with_the_same_timing(tmp_path, with_stroke):
     now = 0.0

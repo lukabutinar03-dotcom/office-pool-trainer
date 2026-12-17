@@ -206,6 +206,10 @@ when available. The app saves detected shots automatically when it has footage. 
 shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
 **Replay last shot** can use the saved copy after the live buffer expires or the app restarts.
 
+To make a game recap, check two or more shots in **Saved replays** and click **Export selected**.
+The MP4 plays the checked clips oldest first and skips the time between them.
+If the camera framing changed between shots, black borders preserve each clip's aspect ratio.
+
 On the table PC, open the table screen using `localhost`. From another PC on the office network, open
 `/screen` at the address shown beside the QR code. Choose **Game recordings → Start recording**.
 You can start while the scoreboard says **Table’s free**. To hide
