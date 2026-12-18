@@ -290,6 +290,20 @@ class Table:
                 raise Refused("Record and confirm the rack's result first.")
             return self._end_game(game, winner, now)
 
+        if action == "add_player":
+            if s.name != "idle":
+                self._need("setup")
+            name = c.get("name")
+            if not isinstance(name, str):
+                raise Refused("Type a name.")
+            try:
+                player = self._store.add_player(name, now)
+            except ValueError as error:
+                raise Refused(str(error)) from None
+            if s.setup is not None and len(s.setup.picked) < 2:
+                self._state = replace(s, setup=self._toggle(s.setup, player.id))
+            return True
+
         # The rest happen while setting up a game.
         self._need("setup")
         setup = s.setup
@@ -304,17 +318,6 @@ class Table:
         elif action == "pick":
             player = self._existing_player(c.get("player"))
             self._state = replace(s, setup=self._toggle(setup, player))
-        elif action == "add_player":
-            name = c.get("name")
-            if not isinstance(name, str):
-                raise Refused("Type a name.")
-            try:
-                player = self._store.add_player(name, now)
-            except ValueError as error:
-                raise Refused(str(error)) from None
-            if len(setup.picked) < 2:
-                setup = self._toggle(setup, player.id)
-            self._state = replace(s, setup=setup)
         elif action == "breaker":
             breaker = self._player_in(c.get("player"), setup.picked)
             self._state = replace(s, setup=replace(setup, breaker=breaker))

@@ -131,8 +131,9 @@ confirmed shot. Manual entry works without a camera.
 The rack uses the [October 2026 WPA rules](https://wpapool.com/wp-content/uploads/2026/10/WPA-Rules-2026-10-21-211.pdf#page=22),
 with the standard four-rail requirement on a dry break.
 
-**Tournaments.** With the table free, tap *New tournament* on the remote, choose the game and select
-2 to 16 existing players. The app draws a single-elimination bracket and assigns byes as needed.
+**Tournaments.** With the table free, tap *New tournament* on the remote and choose the game.
+Use *Add player* to register anyone missing, then select 2 to 16 players and tap *Draw pairings*.
+The app draws a single-elimination bracket and assigns byes as needed.
 Start any pending match in the current round and use the selected game's scoring controls.
 The table screen shows the pairings, results and eventual winner. Ending a match without a result makes
 it available to play again. The bracket and any match in progress survive an app restart.

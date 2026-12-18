@@ -581,6 +581,23 @@ def test_wpa_replay_candidates_follow_shots_instead_of_confirmation_times(store,
     assert rack_score(table)["rack"]["candidates"] == [second.key]
 
 
+def test_players_can_be_added_from_the_free_table_and_enter_a_tournament(table):
+    assert table.view()["players"] == []
+    version = table.version
+
+    ana, bor = add_players(table, "Ana", "Bor")
+    view = table.view()
+    assert view["state"] == "idle"
+    assert view["version"] == version + 2
+    assert not send(table, "add_player", name="ana")["ok"]
+
+    ok(send(table, "draw_tournament", kind="8-ball", players=[ana, bor]))
+    match = table.view()["tournament"]["rounds"][0][0]
+    assert set(match["players"]) == {ana, bor}
+    ok(send(table, "start_match", match=0, breaker=match["players"][0]))
+    assert not send(table, "add_player", name="Cene")["ok"]
+
+
 def test_wpa_tournament_advances_only_when_the_rack_result_is_saved(table):
     ok(send(table, "new_game"))
     players = add_players(table, "Ana", "Bor")

@@ -121,3 +121,92 @@ function load(file, document, globals = {}) {
   assert.equal(run('gameOptions().map((option) => option.label).join(",")'),
     'WPA 8-ball,Casual 8-ball,WPA 9-ball,Casual 9-ball');
 }
+
+{
+  const elements = new Map();
+  const element = () => ({
+    children: [],
+    events: {},
+    dataset: {},
+    focus() {},
+    addEventListener(event, handler) { this.events[event] = handler; },
+    setAttribute(key, value) { this[key] = value; },
+    append(...children) { this.children.push(...children); },
+  });
+  const buttonWithText = (parent, text) => parent.children.find(
+    (child) => child.children?.[0]?.textContent === text,
+  );
+  const box = element(), actions = element();
+  const run = load('remote.js', {
+    createElement: element,
+    activeElement: null,
+    addEventListener() {},
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, element());
+      return elements.get(selector);
+    },
+  }, { ResizeObserver: class { observe() {} }, box, actions });
+  run(`
+    view = { version: 1, settings: 0, state: "idle", kinds: ["8-ball", "9-ball"], players: [] };
+    render = () => {
+      box.children = [];
+      actions.children = [];
+      renderIdle(box, actions);
+    };
+    newId = () => "test-command";
+    const commands = [];
+    request = async (url, options) => {
+      const command = JSON.parse(options.body);
+      commands.push(command);
+      const players = command.action === "add_player"
+        ? [...view.players, { id: view.players.length + 1, name: command.name }]
+        : view.players;
+      return { ok: true, data: { ok: true, view: { ...view, players, version: view.version + 1 } } };
+    };
+    render();
+  `);
+
+  const tournament = buttonWithText(actions, 'New tournament');
+  assert.equal(tournament.disabled, false);
+  tournament.events.click();
+  const kind = box.children[0];
+  kind.value = '9-ball';
+  kind.events.change();
+  assert.equal(buttonWithText(actions, 'Draw pairings').disabled, true);
+
+  const addPlayer = async (name) => {
+    buttonWithText(box, 'Add player').events.click();
+    const form = box.children.at(-1);
+    form.children[0].value = name;
+    form.events.submit({ preventDefault() {} });
+    await new Promise(setImmediate);
+    assert.equal(run('local'), 'tournament');
+  };
+
+  (async () => {
+    await addPlayer('Ana');
+    const ana = box.children[2].children[0].children[0];
+    ana.checked = true;
+    ana.events.change();
+    await addPlayer('Bor');
+    assert.equal(box.children[0].value, '9-ball');
+    const [[first, firstName], [second, secondName]] = box.children[2].children.map((label) => label.children);
+    assert.equal(firstName, 'Ana');
+    assert.equal(first.checked, true);
+    assert.equal(secondName, 'Bor');
+    assert.equal(second.checked, false);
+    second.checked = true;
+    second.events.change();
+    const draw = buttonWithText(actions, 'Draw pairings');
+    assert.equal(draw.disabled, false);
+    draw.events.click();
+    await new Promise(setImmediate);
+    assert.equal(run('JSON.stringify(commands.map(({ action }) => action))'),
+      '["add_player","add_player","draw_tournament"]');
+    assert.equal(run('commands.at(-1).kind'), '9-ball');
+    assert.equal(run('commands.at(-1).players.join(",")'), '1,2');
+  })().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

@@ -21,7 +21,7 @@ const $ = (sel) => document.querySelector(sel);
 let view = null; // the last state from the server
 let started = null; // server run id: a change means a restart (a deploy), so reload for new page code
 let busy = false; // a command is on its way
-let local = null; // a question this phone is asking before it sends: "end", "rematch" or "add"
+let local = null; // the current prompt or setup screen on this phone
 
 // --- talking to the server
 
@@ -66,7 +66,9 @@ async function send(action, args = {}, keep = false) {
         if (answer.conflict) note("Someone else changed it just now. Here's how it looks.");
         else if (answer.error) note(answer.error);
         else if (answer.ok) note(CONFIRMATIONS[action] || "", "success");
-        if ((answer.ok || answer.conflict) && !keep) local = null;
+        if ((answer.ok || answer.conflict) && !keep) {
+          local = action === "add_player" && local === "tournament-add" ? "tournament" : null;
+        }
         show(answer.view);
         return answer;
       } catch {
@@ -139,9 +141,13 @@ window.addEventListener("online", again);
 
 let waiting = false; // a redraw is waiting until the name field is left
 
+function addingPlayer() {
+  return local === "add" || local === "tournament-add";
+}
+
 function typingName() {
   const focused = document.activeElement;
-  return focused !== null && focused.tagName === "INPUT";
+  return focused !== null && focused.matches("form.name input");
 }
 
 function show(next) {
@@ -159,7 +165,7 @@ function show(next) {
   if (local === "cancel-tournament" && next.version !== view.version) local = null;
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
-  if (typingName() && local === "add") {
+  if (typingName() && addingPlayer()) {
     // Redrawing would replace the field and close the phone's keyboard mid-name: wait until it's left.
     waiting = true;
     return;
@@ -250,7 +256,8 @@ function renderIdle(box, actions) {
     header("Table's free", "Play a game");
   }
 
-  if (local === "tournament" && (!view.tournament || view.tournament.winner !== null)) {
+  if ((local === "tournament" || local === "tournament-add")
+      && (!view.tournament || view.tournament.winner !== null)) {
     renderDraw(box, actions);
     return;
   }
@@ -279,7 +286,7 @@ function renderIdle(box, actions) {
       tournamentKind = gameOptions()[0].value;
       local = "tournament";
       render();
-    }, { disabled: view.players.length < 2 }));
+    }));
   }
   if (canRematch) {
     box.append(
@@ -329,7 +336,7 @@ function renderDraw(box, actions) {
     });
     players.append(el("label", {}, pick, player.name));
   }
-  box.append(players);
+  box.append(players, addPlayerControl("tournament-add", "tournament"));
   actions.append(button("Back", () => { local = null; render(); }), submit);
 }
 
@@ -361,6 +368,41 @@ function renderTournament(box) {
   box.append(section);
 }
 
+function addPlayerControl(prompt, returnTo) {
+  if (local !== prompt) {
+    return button("Add player", () => {
+      local = prompt;
+      render();
+      $("form.name input").focus();
+    }, { cls: "add" });
+  }
+  const input = el("input", {
+    type: "text",
+    name: "name",
+    maxLength: 30,
+    autocomplete: "off",
+    autocapitalize: "words",
+    enterKeyHint: "done",
+    placeholder: "Name",
+    ariaLabel: "New player's name",
+  });
+  const form = el(
+    "form",
+    { className: "name" },
+    input,
+    el("button", { type: "submit", textContent: "Add", "data-focus-key": "submit-player" }),
+    button("Cancel", () => { local = returnTo; render(); }, { cls: "quiet", key: "cancel-player" }),
+  );
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!busy && input.value.trim()) {
+      waiting = false;
+      send("add_player", { name: input.value });
+    }
+  });
+  return form;
+}
+
 function renderSetup(box, actions) {
   const setup = view.setup;
   header("New game", "Set up a game");
@@ -386,40 +428,7 @@ function renderSetup(box, actions) {
     choice.setAttribute("aria-pressed", String(at >= 0));
     list.append(choice);
   }
-  if (local === "add") {
-    const input = el("input", {
-      type: "text",
-      name: "name",
-      maxLength: 30,
-      autocomplete: "off",
-      autocapitalize: "words",
-      enterKeyHint: "done",
-      placeholder: "Name",
-      ariaLabel: "New player's name",
-    });
-    const form = el(
-      "form",
-      { className: "name" },
-      input,
-      el("button", { type: "submit", textContent: "Add", "data-focus-key": "submit-player" }),
-      button("Cancel", () => ((local = null), render()), { cls: "quiet", key: "cancel-player" }),
-    );
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!busy && input.value.trim()) {
-        waiting = false;
-        send("add_player", { name: input.value });
-      }
-    });
-    list.append(form);
-
-  } else {
-    list.append(button("Add player", () => {
-      local = "add";
-      render();
-      $("form.name input").focus();
-    }, { cls: "add" }));
-  }
+  list.append(addPlayerControl("add", null));
   box.append(list);
 
   if (setup.picked.length === 2) {
@@ -618,7 +627,7 @@ function render() {
   const editing = focused instanceof HTMLInputElement;
   const key = focused?.matches(":focus-visible") ? focused.dataset.focusKey : null;
   // Keep the add-player form intact during unrelated redraws, including its draft and selection.
-  const form = local === "add" ? box.querySelector("form.name") : null;
+  const form = addingPlayer() ? box.querySelector("form.name") : null;
   box.replaceChildren();
   actions.replaceChildren();
   if (view.state === "setup") renderSetup(box, actions);
