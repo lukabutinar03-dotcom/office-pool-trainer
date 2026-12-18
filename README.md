@@ -17,7 +17,7 @@ We build it in stages, so the first useful part works early and the clever parts
    table films the stroke itself. Running at the table, and since grown into stage 2's web screen, which
    replays each shot by itself (see [Running the replay](#running-the-replay)).
 2. **Games, scoring and tracked replays.** The screen beside the table becomes the app, and a phone is
-   its remote. Start a game, pick the players, and keep the score and fouls with a tap. The app tracks the
+   its remote. Use it to start a game and record the winner, or choose manual scoring. The app tracks the
    balls in the overhead camera feed to detect shots and draw their paths on automatic replays. A
    leaderboard will show wins, ball difference and fouls. See
    [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md).
@@ -91,9 +91,12 @@ live picture in the corner so you can line up the next shot.
 
 ### The phone remote
 On a phone connected to the office Wi-Fi, scan the QR code or enter the address under the table picture.
-In the remote, tap *Start game* and choose *WPA 8-ball*, *Casual 8-ball*, *WPA 9-ball*, *Casual 9-ball*
-or *snooker*. Select two players (or tap *Add player* and type a name), choose who breaks, and tap
-*Start game* at the bottom. During play, the screen shows the scores, today's tally and the game clock.
+In the remote, tap *Start game* and choose a game. Select two players (or tap *Add player* and type a
+name), choose who breaks, and tap *Start game* at the bottom.
+The default *Winner only* format lets you put your phone away during play. The table screen shows the
+players, game clock, and detected shot count. In *Auto replay*, detected shots replay automatically.
+When you're done, tap *Record result* and choose the winner or *No result*. Choose a game under
+*Manual scoring* at setup to keep score or referee a WPA rack from the phone.
 After a game, the screen shows the result for 20 seconds and the remote offers *Rematch* with the same players.
 Several phones can act as remotes. If another phone has already changed the game, actions such as
 *End game* can be refused so you can review the new state. Casual pots and fouls stay tied to the game
@@ -133,7 +136,8 @@ with the standard four-rail requirement on a dry break.
 
 **Tournaments.** With the table free, tap *New tournament* on the remote, choose the game and select
 2 to 16 existing players. The app draws a single-elimination bracket and assigns byes as needed.
-Start any pending match in the current round and use the selected game's scoring controls.
+Start any pending match in the current round. With the default *Winner only* format, record the winner
+when the match ends so they advance in the bracket.
 The table screen shows the pairings, results and eventual winner. Ending a match without a result makes
 it available to play again. The bracket and any match in progress survive an app restart.
 

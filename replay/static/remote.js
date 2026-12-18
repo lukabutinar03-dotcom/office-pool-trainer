@@ -272,11 +272,11 @@ function renderIdle(box, actions) {
     return;
   }
 
-  actions.append(button("Start game", () => send("new_game"), { cls: "go" }));
+  actions.append(button("Start game", () => send("new_game", { result_only: true }), { cls: "go" }));
   if (!view.tournament || view.tournament.winner !== null) {
     actions.append(button("New tournament", () => {
       tournamentPicks.clear();
-      tournamentKind = gameOptions()[0].value;
+      tournamentKind = resultOptions()[0].value;
       local = "tournament";
       render();
     }, { disabled: view.players.length < 2 }));
@@ -307,16 +307,38 @@ function gameOptions() {
     : [{ kind, label: kind, value: kind }]);
 }
 
+function resultOptions() {
+  return view.kinds.map((kind) => ({ kind, label: kind, result_only: true, value: `result-${kind}` }));
+}
+
+function gamePicker(value, change) {
+  const select = el("select", { "aria-label": "Game type", className: "game-picker", "data-focus-key": "game-type" });
+  const groups = [["Winner only", resultOptions()], ["Manual scoring", gameOptions()]];
+  for (const [label, options] of groups) {
+    const group = el("optgroup", { label });
+    for (const option of options) {
+      group.append(el("option", { value: option.value, textContent: `${option.label} · ${label.toLowerCase()}` }));
+    }
+    select.append(group);
+  }
+  select.value = value;
+  select.addEventListener("change", () => change(select.value));
+  return select;
+}
+
+function gameChoice(value) {
+  const { kind, rulebook, result_only } = [...resultOptions(), ...gameOptions()].find((option) => option.value === value);
+  return { kind, rulebook, result_only };
+}
+
 function renderDraw(box, actions) {
   header("Tournament", "Draw pairings");
-  const kind = el("select", { "aria-label": "Game type" });
-  for (const { value, label } of gameOptions()) kind.append(el("option", { value, textContent: label }));
-  kind.value = tournamentKind;
-  kind.addEventListener("change", () => { tournamentKind = kind.value; });
-  box.append(kind, el("p", { textContent: "Pick 2 to 16 players for a single-elimination draw." }));
+  box.append(
+    gamePicker(tournamentKind, (value) => { tournamentKind = value; }),
+    el("p", { textContent: "Pick 2 to 16 players for a single-elimination draw." }),
+  );
   const submit = button("Draw pairings", () => {
-    const { kind, rulebook } = gameOptions().find(({ value }) => value === tournamentKind);
-    send("draw_tournament", { kind, rulebook, players: [...tournamentPicks] });
+    send("draw_tournament", { ...gameChoice(tournamentKind), players: [...tournamentPicks] });
   }, { cls: "go", disabled: tournamentPicks.size < 2 });
   const players = el("div", { className: "tournament-picks" });
   for (const player of view.players) {
@@ -366,13 +388,8 @@ function renderSetup(box, actions) {
   header("New game", "Set up a game");
   box.append(el("h2", { textContent: "Game type" }));
 
-  const kinds = el("div", { className: "chips" });
-  for (const { kind, label, rulebook } of gameOptions()) {
-    const b = button(label, () => send("kind", { kind, rulebook }));
-    b.setAttribute("aria-pressed", String(kind === setup.kind && rulebook === setup.rulebook));
-    kinds.append(b);
-  }
-  box.append(kinds);
+  const prefix = setup.result_only ? "result-" : setup.rulebook ? "wpa-" : "";
+  box.append(gamePicker(prefix + setup.kind, (value) => send("kind", gameChoice(value))));
 
   box.append(el("h2", { textContent: `Players · ${setup.picked.length} of 2 selected` }));
   const list = el("div", { className: "players" });
@@ -545,7 +562,7 @@ function foulDetail(game, tap) {
 function renderPlaying(box, actions) {
   const game = view.game;
   const score = game.score;
-  if (score.rack) {
+  if (score?.rack) {
     if (game.kind === "9-ball") {
       header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End rack" : gameLabel(game));
       NineBallRemote.render(box, actions, game);
@@ -560,12 +577,11 @@ function renderPlaying(box, actions) {
     // The player ahead is already selected (0002 point 5).
     box.append(el("h2", { textContent: "Who won?" }));
     for (const [i, p] of game.players.entries()) {
-      const leads = score.leader === p.id;
-      const other = score.players[1 - i].score;
+      const leads = score?.leader === p.id;
       box.append(
         button(`${p.name} won`, () => send("end", { winner: p.id }), {
           cls: leads ? "picked" : "",
-          hint: leads ? `leads ${score.players[i].score}–${other}` : null,
+          hint: leads ? `leads ${score.players[i].score}–${score.players[1 - i].score}` : null,
         }),
       );
     }
@@ -573,6 +589,15 @@ function renderPlaying(box, actions) {
       button("No result", () => send("end", { winner: null }), { cls: "quiet", hint: "doesn't count" }),
       button("Back to the game", () => ((local = null), render()), { cls: "quiet" }),
     );
+    return;
+  }
+  if (game.result_only) {
+    box.append(
+      el("h2", { textContent: game.players.map((p) => p.name).join(" vs ") }),
+      el("p", { textContent: "Play the game, then record who won." }),
+      shotButtons(),
+    );
+    actions.append(button("Record result", () => { local = "end"; render(); }, { cls: "go" }));
     return;
   }
   box.append(scoreBoard(game));

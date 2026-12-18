@@ -105,6 +105,44 @@ def start(table: Table, *names: str, kind: str = "8-ball", rulebook: str | None 
     return players
 
 
+def test_result_only_game_counts_camera_shots_and_saves_winner_after_restart(table, store, clock, shots):
+    ok(send(table, "new_game", result_only=True))
+    assert table.view()["setup"]["result_only"]
+    first, second = add_players(table, "Ana", "Bor")
+    ok(send(table, "start"))
+    assert table.view()["game"]["score"] is None
+
+    clock.now += 3
+    table.shot_detected(Shot(6.0, 9.0), now=10.0)  # started before the game
+    table.shot_detected(Shot(8.0, 9.0), now=10.0)
+    assert not send(table, "pot", player=first)["ok"]
+    assert not send(table, "swap")["ok"]
+
+    restarted = Table(store, shots, clock=clock)
+    assert restarted.view()["game"]["detected_shots"] == 1
+    assert restarted.view()["game"]["score"] is None
+    ok(send(restarted, "end", winner=second))
+    last = restarted.view()["last"]
+    assert last["winner"] == second
+    assert last["all_time"] == [0, 1]
+    assert last["score"] is None
+
+    ok(send(restarted, "rematch", breaker=first))
+    assert restarted.view()["game"]["result_only"]
+    assert restarted.view()["game"]["detected_shots"] == 0
+
+
+def test_result_only_tournament_advances_declared_winner(table):
+    ok(send(table, "new_game", result_only=True))
+    players = add_players(table, "Ana", "Bor")
+    ok(send(table, "cancel"))
+    ok(send(table, "draw_tournament", kind="9-ball", players=players, result_only=True))
+    ok(send(table, "start_match", match=0, breaker=players[0]))
+    assert table.view()["game"]["score"] is None
+    ok(send(table, "end", winner=players[1]))
+    assert table.view()["tournament"]["winner"] == players[1]
+
+
 def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
     ok(send(table, "new_game"))
     players = add_players(table, "Ana", "Bor", "Cene")

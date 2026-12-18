@@ -90,8 +90,8 @@ function load(file, document, globals = {}) {
   const element = () => ({
     children: [],
     addEventListener() {},
-    setAttribute() {},
-    append(child) { this.children.push(child); },
+    setAttribute(key, value) { this[key] = value; },
+    append(...children) { this.children.push(...children); },
   });
   const context = vm.createContext({
     document: {
@@ -120,4 +120,21 @@ function load(file, document, globals = {}) {
   assert.equal(run('seen.join(",")'), '8-ball,9-ball');
   assert.equal(run('gameOptions().map((option) => option.label).join(",")'),
     'WPA 8-ball,Casual 8-ball,WPA 9-ball,Casual 9-ball');
+  run(`
+    view.game = {
+      kind: "8-ball", players: [{ id: 1, name: "Ana" }, { id: 2, name: "Bor" }],
+      today: [0, 0], score: null, result_only: true,
+    };
+    const box = document.createElement("main");
+    const actions = document.createElement("footer");
+    renderPlaying(box, actions);
+    const resultAction = actions.children[0].children[0].textContent;
+    local = "end";
+    box.children = [];
+    renderPlaying(box, actions);
+    const firstWinner = box.children[1].children[0].textContent;
+  `);
+  assert.equal(run('resultAction'), 'Record result');
+  assert.equal(run('firstWinner'), 'Ana won');
+  assert.equal(run('gameChoice("result-8-ball").result_only'), true);
 }
