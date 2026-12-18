@@ -165,6 +165,11 @@ so they stay visible in the player and in MP4 exports. `--no-trails` turns them 
 A ball the camera never finds gets no trail. The live tracker retains positions for `--history` seconds,
 alongside the buffered camera frames.
 
+On the table's automatic replay, the caption can report a likely pot or scratch after the ball reaches
+the pocket. The tracker checks that the ball approached a calibrated mouth and stayed out of sight
+while the camera could still see the pocket. If the first clear roll identifies the cue ball, its
+disappearance can be marked as a scratch. These observations leave the score and turn alone.
+
 ## What fools it
 - **Balls hidden for a moment.** A player's arm or body over a ball hides it; when it shows again in the
   same place it has not moved. Touching balls may still be missed if shadows, motion blur or similar
