@@ -638,11 +638,15 @@ def find_balls(
         blurred = False
         if len(parts) < 3 and usual and 1.5 * height <= length <= 3 * usual * scale:
             ys, xs = np.nonzero(mask)
-            direction = streak(np.column_stack((xs, ys)), len(xs), usual * scale, mask=mask)
-            if direction is not None:
-                streaks.append((bx + xs.mean(), by + ys.mean()))
-                directions.append(direction)
-                blurred = True
+            x, y = bx + xs.mean(), by + ys.mean()
+            local_width = usual * scale
+            # Perspective stretches even stationary balls close to the cushion.
+            if table.from_edge[round(y), round(x)] > local_width:
+                direction = streak(np.column_stack((xs, ys)), len(xs), local_width, mask=mask)
+                if direction is not None:
+                    streaks.append((x, y))
+                    directions.append(direction)
+                    blurred = True
         part_size = usual
         if not parts:
             bh, bw = mask.shape
