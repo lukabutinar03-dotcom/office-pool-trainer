@@ -43,6 +43,7 @@ class Game:
     ended_at: float | None = None
     winner: int | None = None
     rulebook: str | None = None
+    result_only: bool = False
 
     @property
     def players(self) -> tuple[int, int]:
@@ -232,14 +233,30 @@ class Store:
             row["id"], row["kind"], row["player1_id"], row["player2_id"], row["breaker_id"],
             row["started_at"], row["ended_at"], row["winner_id"],
             row["rulebook"] if "rulebook" in row.keys() else None,
+            bool(row["result_only"]) if "result_only" in row.keys() else False,
         )  # fmt: skip
 
     def start_game(
-        self, kind: str, player1: int, player2: int, breaker: int, now: float, *, rulebook: str | None = None
+        self,
+        kind: str,
+        player1: int,
+        player2: int,
+        breaker: int,
+        now: float,
+        *,
+        rulebook: str | None = None,
+        result_only: bool = False,
     ) -> Game:
         if kind not in GAME_KINDS:  # the database keeps any kind (0004); the kinds are in game_kinds.py
             raise ValueError(f"Unknown kind of game: {kind}")
-        if rulebook is None:  # also used by migration tests opening a database from before rulebooks
+        if result_only:
+            cursor = self._run(
+                "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at, rulebook, "
+                "result_only) "
+                "VALUES (?, ?, ?, ?, ?, ?, 1)",
+                (kind, player1, player2, breaker, now, rulebook),
+            )
+        elif rulebook is None:  # also used by migration tests opening a database from before rulebooks
             cursor = self._run(
                 "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at) "
                 "VALUES (?, ?, ?, ?, ?)",
@@ -251,7 +268,9 @@ class Store:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (kind, player1, player2, breaker, now, rulebook),
             )
-        return Game(cursor.lastrowid, kind, player1, player2, breaker, now, rulebook=rulebook)
+        return Game(
+            cursor.lastrowid, kind, player1, player2, breaker, now, rulebook=rulebook, result_only=result_only
+        )
 
     def end_game(self, game_id: int, winner: int | None, now: float) -> Game:
         self._run("UPDATE games SET ended_at = ?, winner_id = ? WHERE id = ?", (now, winner, game_id))

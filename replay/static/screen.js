@@ -440,14 +440,16 @@ function playingStrip(t) {
   const g = t.game;
   const [a, b] = g.players;
   const s = g.score;
-  const rack = s.rack;
+  const rack = s?.rack;
   const box = (p, i) =>
-    playerBox(p.name, scoreMeta(g, i, t.rules?.[g.kind]), {
-      right: i === 1, score: s.players[i].score, turn: s.turn === p.id && (!rack || rack.winner === null),
+    playerBox(p.name, s ? scoreMeta(g, i, t.rules?.[g.kind]) : null, {
+      right: i === 1, score: s?.players[i].score ?? null, turn: s?.turn === p.id && (!rack || rack.winner === null),
     });
+  const detail = g.result_only
+    ? `${g.detected_shots} ${g.detected_shots === 1 ? "shot" : "shots"} detected`
+    : rack ? rackStatus(g, rack) : tapText(s.last_tap);
   // With the scores either side, today's tally is smaller so it doesn't read as a third score.
-  const clock = middle(gameLabel(g), `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed),
-    rack ? rackStatus(g, rack) : tapText(s.last_tap));
+  const clock = middle(gameLabel(g), `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed), detail);
   clock.querySelector(".tally").classList.add("small");
   clock.querySelector(".clock").dataset.clock = "game";
   return el("div", { className: "game" }, box(a, 0), clock, box(b, 1), remoteBox());
@@ -472,6 +474,12 @@ function overStrip(t) {
   const winner = last.players.find((p) => p.id === last.winner);
   const loser = winner && (winner.id === a.id ? b : a);
   const tally = (pair) => (winner && winner.id === b.id ? `${pair[1]} – ${pair[0]}` : `${pair[0]} – ${pair[1]}`);
+  const stats = last.score ? [
+    " · score ",
+    el("b", { textContent: tally(last.score.players.map((p) => p.score ?? "–")) }),
+    " · fouls ",
+    el("b", { textContent: tally(last.score.players.map((p) => p.fouls)) }),
+  ] : [];
   return el(
     "div",
     { className: "over" },
@@ -482,10 +490,8 @@ function overStrip(t) {
       { className: "vs" },
       winner ? "beat " : `${a.name} vs ${b.name} · `,
       winner ? el("b", { textContent: loser.name }) : null,
-      ` in ${minutes(last.duration)} · score `,
-      el("b", { textContent: tally(last.score.players.map((p) => p.score ?? "–")) }),
-      " · fouls ",
-      el("b", { textContent: tally(last.score.players.map((p) => p.fouls)) }),
+      ` in ${minutes(last.duration)}`,
+      ...stats,
       " · today ",
       el("b", { textContent: tally(last.today) }),
       " · all time ",
