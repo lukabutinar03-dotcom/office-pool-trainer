@@ -164,7 +164,7 @@ function show(next) {
   if (view && next.version === view.version && !view.game_over && next.game_over) return;
   const changed = !view || next.version !== view.version || next.settings !== view.settings
     || next.game_over !== view.game_over;
-  if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
+  if (view && (next.state !== view.state || next.game?.id !== view.game?.id)) local = null;
   if (view?.game?.score?.rack?.revision !== next.game?.score?.rack?.revision) local = null;
   if (settingUpTournament() && next.tournament?.winner === null) local = null;
   if (local === "cancel-tournament" && next.version !== view.version) local = null;
@@ -285,11 +285,11 @@ function renderIdle(box, actions) {
     return;
   }
 
-  actions.append(button("Start game", () => send("new_game"), { cls: "go" }));
+  actions.append(button("Start game", () => send("new_game", { result_only: true }), { cls: "go" }));
   if (!view.tournament || view.tournament.winner !== null) {
     actions.append(button("New tournament", () => {
       tournamentPicks.clear();
-      tournamentKind = gameOptions()[0].value;
+      tournamentKind = resultOptions()[0].value;
       local = "tournament";
       render();
     }));
@@ -320,16 +320,36 @@ function gameOptions() {
     : [{ kind, label: kind, value: kind }]);
 }
 
+function resultOptions() {
+  return view.kinds.map((kind) => ({ kind, label: kind, result_only: true, value: `result-${kind}` }));
+}
+
+function gamePicker(value, change) {
+  const select = el("select", { "aria-label": "Game type", className: "game-picker", "data-focus-key": "game-type" });
+  const groups = [["Winner only", resultOptions()], ["Manual scoring", gameOptions()]];
+  for (const [label, options] of groups) {
+    const group = el("optgroup", { label });
+    for (const option of options) {
+      group.append(el("option", { value: option.value, textContent: `${option.label} · ${label.toLowerCase()}` }));
+    }
+    select.append(group);
+  }
+  select.value = value;
+  select.addEventListener("change", () => change(select.value));
+  return select;
+}
+
+function gameChoice(value) {
+  const { kind, rulebook, result_only } = [...resultOptions(), ...gameOptions()].find((option) => option.value === value);
+  return { kind, rulebook, result_only };
+}
+
 function renderTournamentSetup(box, actions) {
   header("", "Set up a tournament");
-  const kind = el("select");
-  for (const { value, label } of gameOptions()) kind.append(el("option", { value, textContent: label }));
-  kind.value = tournamentKind;
-  kind.addEventListener("change", () => { tournamentKind = kind.value; });
+  const kind = gamePicker(tournamentKind, (value) => { tournamentKind = value; });
   const count = el("h2", { textContent: `Players · ${tournamentPicks.size} selected` });
   const submit = button("Start tournament", () => {
-    const { kind, rulebook } = gameOptions().find(({ value }) => value === tournamentKind);
-    send("start_tournament", { kind, rulebook, players: [...tournamentPicks] }, true);
+    send("start_tournament", { ...gameChoice(tournamentKind), players: [...tournamentPicks] }, true);
   }, { cls: "go", disabled: tournamentPicks.size < 2 });
   box.append(
     el("label", { className: "rack-field" }, "Game type", kind),
@@ -431,13 +451,8 @@ function renderSetup(box, actions) {
   header("New game", "Set up a game");
   box.append(el("h2", { textContent: "Game type" }));
 
-  const kinds = el("div", { className: "chips" });
-  for (const { kind, label, rulebook } of gameOptions()) {
-    const b = button(label, () => send("kind", { kind, rulebook }));
-    b.setAttribute("aria-pressed", String(kind === setup.kind && rulebook === setup.rulebook));
-    kinds.append(b);
-  }
-  box.append(kinds);
+  const prefix = setup.result_only ? "result-" : setup.rulebook ? "wpa-" : "";
+  box.append(gamePicker(prefix + setup.kind, (value) => send("kind", gameChoice(value))));
 
   box.append(el("h2", { textContent: `Players · ${setup.picked.length} of 2 selected` }));
   const list = el("div", { className: "players" });
@@ -577,7 +592,7 @@ function foulDetail(game, tap) {
 function renderPlaying(box, actions) {
   const game = view.game;
   const score = game.score;
-  if (score.rack) {
+  if (score?.rack) {
     if (game.kind === "9-ball") {
       header(`Today ${game.today[0]}–${game.today[1]}`, local === "end" ? "End rack" : gameLabel(game));
       NineBallRemote.render(box, actions, game);
@@ -592,12 +607,11 @@ function renderPlaying(box, actions) {
     // The player ahead is already selected (0002 point 5).
     box.append(el("h2", { textContent: "Who won?" }));
     for (const [i, p] of game.players.entries()) {
-      const leads = score.leader === p.id;
-      const other = score.players[1 - i].score;
+      const leads = score?.leader === p.id;
       box.append(
         button(`${p.name} won`, () => send("end", { winner: p.id }), {
           cls: leads ? "picked" : "",
-          hint: leads ? `leads ${score.players[i].score}–${other}` : null,
+          hint: leads ? `leads ${score.players[i].score}–${score.players[1 - i].score}` : null,
         }),
       );
     }
@@ -605,6 +619,15 @@ function renderPlaying(box, actions) {
       button("No result", () => send("end", { winner: null }), { cls: "quiet", hint: "doesn't count" }),
       button("Back to the game", () => ((local = null), render()), { cls: "quiet" }),
     );
+    return;
+  }
+  if (game.result_only) {
+    box.append(
+      el("h2", { textContent: game.players.map((p) => p.name).join(" vs ") }),
+      el("p", { textContent: "Play the game, then record who won." }),
+      shotButtons(),
+    );
+    actions.append(button("Record result", () => { local = "end"; render(); }, { cls: "go" }));
     return;
   }
   box.append(scoreBoard(game));

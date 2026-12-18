@@ -106,6 +106,55 @@ def start(table: Table, *names: str, kind: str = "8-ball", rulebook: str | None 
     return players
 
 
+def test_result_only_game_counts_camera_shots_and_saves_winner_after_restart(table, store, clock, shots):
+    ok(send(table, "new_game", result_only=True))
+    assert table.view()["setup"]["result_only"]
+    first, second = add_players(table, "Ana", "Bor")
+    ok(send(table, "start"))
+    assert table.view()["game"]["score"] is None
+
+    clock.now += 3
+    table.shot_detected(Shot(6.0, 9.0), now=10.0)  # started before the game
+    table.shot_detected(Shot(8.0, 9.0), now=10.0)
+    assert not send(table, "pot", player=first)["ok"]
+    assert not send(table, "swap")["ok"]
+
+    restarted = Table(store, shots, clock=clock)
+    assert restarted.view()["game"]["detected_shots"] == 1
+    assert restarted.view()["game"]["score"] is None
+    ok(send(restarted, "end", winner=second))
+    last = restarted.view()["last"]
+    assert last["winner"] == second
+    assert last["all_time"] == [0, 1]
+    assert last["score"] is None
+
+    ok(send(restarted, "rematch", breaker=first))
+    assert restarted.view()["game"]["result_only"]
+    assert restarted.view()["game"]["detected_shots"] == 0
+
+
+@pytest.mark.parametrize("start_action", ["draw_tournament", "start_tournament"])
+def test_result_only_tournament_advances_declared_winner(table, store, clock, start_action):
+    players = add_players(table, "Ana", "Bor", "Cene")
+    ok(send(table, start_action, kind="9-ball", players=players, result_only=True))
+    opening, _ = table.view()["tournament"]["rounds"][0]
+    first, second = opening["players"]
+    if start_action == "draw_tournament":
+        ok(send(table, "start_match", match=0, breaker=first))
+    assert table.view()["game"]["result_only"]
+    assert table.view()["game"]["score"] is None
+    ok(send(table, "end", winner=second))
+
+    table = Table(store, clock=clock)
+    final = table.view()["tournament"]["rounds"][1][0]
+    assert second in final["players"]
+    ok(send(table, "start_match", match=0, breaker=second))
+    assert table.view()["game"]["result_only"]
+    assert table.view()["game"]["score"] is None
+    ok(send(table, "end", winner=second))
+    assert table.view()["tournament"]["winner"] == second
+
+
 def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
     ok(send(table, "new_game"))
     players = add_players(table, "Ana", "Bor", "Cene")
@@ -118,6 +167,7 @@ def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
     first, second = opening["players"]
     version = table.version
     ok(send(table, "start_match", match=0, breaker=first))
+    assert table.view()["game"]["score"] is not None
     assert send(table, "start_match", version=version, match=0, breaker=first)["conflict"]
     game_id = table.view()["game"]["id"]
     table = Table(store, clock=clock)

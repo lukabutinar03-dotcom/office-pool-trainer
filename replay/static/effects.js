@@ -30,7 +30,7 @@ const Effects = (() => {
     const nt = next.table;
     const pg = pt.state === "playing" ? pt.game : null;
     const ng = nt.state === "playing" ? nt.game : null;
-    if (pg && ng && pg.id === ng.id) {
+    if (pg?.score && ng?.score && pg.id === ng.id) {
       const side = (player) => ng.players.findIndex((p) => p.id === player);
       const oldTap = pg.score.last_tap;
       const tap = ng.score.last_tap;

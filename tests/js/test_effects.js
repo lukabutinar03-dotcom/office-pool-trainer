@@ -72,6 +72,12 @@ const types = (events) => events.map((e) => e.type);
 
 // --- the tests
 
+const unscored = { ...game(), score: null };
+check("winner-only play shows replays without scoring effects", effects.changes(
+  status({ playing: unscored }),
+  status({ playing: unscored, replay: { started_at: 20 } }),
+), [{ type: "replay" }]);
+
 check("nothing on the first status", effects.changes(null, status()), []);
 check(
   "nothing across a server restart",
