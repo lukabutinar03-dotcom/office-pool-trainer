@@ -148,6 +148,10 @@ frames. This filters out single jumps and cycles between nearby detected centres
 Short, ball-width smears can also contribute to a trail. Their width stays relatively even through the
 middle, while two touching balls typically narrow where they meet.
 
+If a fast ball disappears for up to 0.15 seconds, the tracker checks whether it could have hit a
+recently visible ball. It considers the deflected path when matching the next sighting and estimates
+the new speed from that sighting. The track still contains only positions observed by the camera.
+
 The live app labels the cue ball when the same track is clearly the whitest ball for three consecutive
 frames. A tentative label can move to another track after three frames of much stronger evidence.
 Motion carries more weight than colour for the labeled track. During a brief occlusion or ambiguous match,

@@ -334,6 +334,35 @@ def test_at_a_collision_each_ball_keeps_its_own_track(track_cue):
     )
 
 
+@pytest.mark.parametrize(
+    ("target", "stripe", "reemerged", "next_position"),
+    [
+        ((170, 180), (174, 196), (157, 181), (156, 182)),
+        ((168, 173), (182, 204), (172, 199), (179, 207)),
+    ],
+)
+def test_missing_collision_frames_do_not_transfer_the_incoming_track(
+    target, stripe, reemerged, next_position
+):
+    trails = Trails(track_cue=True)
+    stationary_stripe = (*stripe, 0.65)
+    frames = [balls((x, 180, 0.9), (*target, 0.2), stationary_stripe) for x in (80, 100, 120, 140)]
+    play(trails, frames)
+    incoming = trails._cue_track
+    assert incoming is not None
+    stripe_track = trails._tracks[2]
+    for frame in (4, 5):
+        assert trails.add(frame / FPS, balls(stationary_stripe)) is None
+
+    assert trails.add(6 / FPS, balls(stationary_stripe, (*reemerged, 0.82))) == 1
+    assert trails.add(7 / FPS, balls(stationary_stripe, (*next_position, 0.82))) == 1
+    assert trails._cue_track is incoming
+    assert incoming.points[-2] == pytest.approx(np.array(reemerged) / PICTURE)
+    assert incoming.points[-1] == pytest.approx(np.array(next_position) / PICTURE)
+    assert incoming.times == pytest.approx(np.array([0, 1, 2, 3, 6, 7]) / FPS)
+    assert np.allclose(stripe_track.points, np.array(stripe) / PICTURE)
+
+
 def test_a_hidden_ball_is_not_joined_to_another_ball_far_from_its_way():
     # The cue ball rolls under an arm for 0.33 s; meanwhile another ball shows up from under it, off to the
     # side. The cue ball's track waits for the cue ball instead of jumping to it.

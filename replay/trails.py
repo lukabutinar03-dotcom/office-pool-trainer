@@ -7,6 +7,7 @@ while it was not seen (it may have bounced off a cushion). A track seen only onc
 speed yet, so it takes a ball as far away as the fastest ball rolls (a break), or the ball would start a new
 track on every frame while it is fast. Competing matches are scored together, using predicted position,
 whiteness and visible pigment. A track can wait for a better sighting instead of claiming an expensive match.
+A fast ball briefly hidden at a possible contact can resume on a deflected path.
 A ball hidden for longer than `LOST` seconds starts a new track when it shows again. Positions older than
 `keep` seconds are dropped, like the camera pictures (None keeps them all).
 
@@ -51,6 +52,8 @@ UNSEEN_COST = 7.0  # prefer a missing observation to a match with this cost
 STREAK = 0.5  # ball widths a streak counts as further away than a ball, when pairing them with tracks
 ALONG = 1.0  # ball widths a ball lost may be from the line of a streak that goes on with its track
 HIT = 0.1  # seconds a ball may have been lost for its track to go on with a streak on its line
+CONTACT_GAP = 0.15  # seconds a predicted contact can help recover a track
+CONTACT_SPEED = 14.0  # ball widths per second, above ordinary centre jitter
 MOVED = 1.0  # ball widths a ball must roll to get a trail
 MOTION_STEPS = 3  # successive advances before a track's displacement counts as a roll
 WHITE_LEAST = 0.4  # the cue ball is at least this white (see Balls.whiteness)
@@ -83,6 +86,7 @@ class Track:
     cue_since: float | None = None  # when this track earned the cue label
     known_other: bool = False  # seen alongside the confirmed cue ball
     pigment: np.ndarray | None = None  # running estimate from recent clear sightings
+    recovered_velocity: np.ndarray | None = None
 
     @property
     def whiteness(self) -> float:
@@ -95,6 +99,7 @@ class Track:
         self.times.append(t)
         self.points.append(point)
         self.whites.append(white)
+        self.recovered_velocity = None
         if white is not None:
             self.white += white
             self.seen += 1
@@ -111,13 +116,54 @@ class Track:
             del self.times[:n], self.points[:n], self.whites[:n]
 
     def velocity(self, fastest: float) -> np.ndarray:
-        """Picture widths a second, from the last two positions, at most `fastest`."""
-        dt = self.times[-1] - self.times[-2] if len(self.times) >= 2 else 0.0
-        if dt <= 0:
-            return np.zeros(2)
-        v = np.subtract(self.points[-1], self.points[-2]) / dt
+        """Picture widths a second, at most `fastest`."""
+        v = self.recovered_velocity
+        if v is None:
+            dt = self.times[-1] - self.times[-2] if len(self.times) >= 2 else 0.0
+            if dt <= 0:
+                return np.zeros(2)
+            v = np.subtract(self.points[-1], self.points[-2]) / dt
         speed = float(np.linalg.norm(v))
         return v if speed <= fastest else v * (fastest / speed)
+
+
+def _contact_prediction(
+    origin: np.ndarray,
+    velocity: np.ndarray,
+    speed: float,
+    elapsed: float,
+    width: float,
+    neighbours: np.ndarray,
+    points: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, float] | None:
+    """Distances to a plausible outgoing path, contact position and time since contact."""
+    if not len(neighbours):
+        return None
+    heading = velocity / speed
+    offsets = neighbours - origin
+    along = offsets @ heading
+    across = offsets - along[:, None] * heading
+    radius = 1.05 * width
+    inset = radius**2 - np.sum(across**2, axis=1)
+    travel = along - np.sqrt(np.maximum(inset, 0))
+    possible = (inset >= 0) & (travel > 0) & (travel <= speed * elapsed)
+    if not possible.any():
+        return None
+    first = int(np.argmin(np.where(possible, travel, np.inf)))
+    contact = origin + travel[first] * heading
+    normal = (neighbours[first] - contact) / radius
+    # Equal-sized balls transfer the velocity into the contact. Leave room for
+    # uncertainty in the observed centres and speed, especially in a tight rack.
+    outgoing = velocity - np.dot(velocity, normal) * normal
+    off_contact = points - contact
+    remaining = elapsed - travel[first] / speed
+    outgoing_speed = float(np.linalg.norm(outgoing))
+    if outgoing_speed < width:
+        return np.linalg.norm(off_contact, axis=1), contact, remaining
+    direction = outgoing / outgoing_speed
+    furthest = min(speed, 1.5 * outgoing_speed) * remaining
+    projected = np.clip(off_contact @ direction, 0, furthest)
+    return np.linalg.norm(off_contact - projected[:, None] * direction, axis=1), contact, remaining
 
 
 @dataclass(frozen=True)
@@ -221,6 +267,7 @@ class Trails:
                 pigments[np.flatnonzero(np.isin(clear, list(balls.near_occlusion)))] = np.nan
             clear_pigment = np.isfinite(pigments).all(axis=1)
             active_tracks, match_costs = [], []
+            recoveries: dict[int, tuple[np.ndarray, np.ndarray, float, float]] = {}
             unresolved_cue: set[int] = set()
             for i, track in enumerate(self._tracks):
                 hidden = t - track.times[-1]
@@ -235,11 +282,45 @@ class Trails:
                     speed = FASTEST * width
                 reach = width * MAX_JUMP + speed * hidden
                 distances = np.linalg.norm(points - expected, axis=1)
+                straight_cost = distances / width
+                if (
+                    len(track.times) >= 3
+                    and track.times[-1] != previous
+                    and hidden <= CONTACT_GAP
+                    and speed >= CONTACT_SPEED * width
+                    and track.times[-1] - track.times[-3] <= CONTACT_GAP
+                    and np.dot(np.subtract(track.points[-2], track.points[-3]), velocity)
+                    >= 0.35 * width * speed
+                ):
+                    seen = track.times[-1]
+                    neighbours = []
+                    for other in self._tracks:
+                        if other is track:
+                            continue
+                        at = bisect.bisect_right(other.times, seen) - 1
+                        if at >= 0 and seen - other.times[at] <= HIT and other.whites[at] is not None:
+                            neighbours.append(other.points[at])
+                    deflection = _contact_prediction(
+                        np.asarray(track.points[-1]),
+                        velocity,
+                        speed,
+                        hidden,
+                        width,
+                        np.asarray(neighbours),
+                        points,
+                    )
+                    if deflection is not None:
+                        deflected_distances, contact, since_contact = deflection
+                        deflected_cost = deflected_distances / width
+                        recovered = (deflected_cost <= 1.25) & (deflected_cost < straight_cost + 1)
+                        recoveries[i] = (recovered, contact, since_contact, speed)
+                        straight_cost = np.where(recovered, 0.6 * deflected_cost, straight_cost + 1)
+                        distances = np.where(recovered, deflected_distances, distances)
                 is_cue = track is self._cue_track
                 weight = CUE_COLOUR_COST if is_cue else COLOUR
                 colour = weight * np.abs(colours - track.whiteness) if track.seen else np.zeros(len(points))
                 colour[n:] = 0.0  # a streak's colour is partly the cloth's
-                costs = distances / width + colour + extra
+                costs = straight_cost + colour + extra
                 if track.pigment is not None and not is_cue:
                     costs[clear_pigment] += PIGMENT_COST * np.linalg.norm(
                         pigments[clear_pigment] - track.pigment, axis=1
@@ -272,6 +353,16 @@ class Trails:
                 taken_balls.add(j)
                 track = self._tracks[i]
                 track.add(t, tuple(points[j]), whites[j], pigments[j] if clear_pigment[j] else None)
+                if i in recoveries:
+                    recovered, contact, since_contact, incoming_speed = recoveries[i]
+                    if recovered[j]:
+                        # The next frame should extrapolate from the new motion rather
+                        # than estimate a velocity across the incoming and outgoing legs.
+                        velocity = (points[j] - contact) / max(since_contact, 1 / FASTEST)
+                        speed = float(np.linalg.norm(velocity))
+                        track.recovered_velocity = (
+                            velocity if speed <= incoming_speed else velocity * (incoming_speed / speed)
+                        )
                 if self.track_cue and j < n:
                     observed[j] = track
             # A ball hit hard from where it lay: its first streak, on its way, further than MAX_JUMP.
