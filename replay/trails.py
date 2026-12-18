@@ -41,6 +41,7 @@ from math import hypot
 import cv2
 import numpy as np
 from frames import Frame
+from pocket_events import APPROACH, PocketEvent, PocketViews, detect_pockets
 from scipy.optimize import linear_sum_assignment
 from shots import MAX_JUMP, Balls
 
@@ -468,6 +469,14 @@ class Trails:
         """Snapshot the cue decisions made by the end of a clip."""
         with self._lock:
             return frozenset(t.number for t in self._tracks if t.cue_since is not None and t.cue_since <= end)
+
+    def pocket_events(
+        self, pockets: list[tuple[float, float, float]], views: PocketViews, start: float, end: float
+    ) -> tuple[PocketEvent, ...]:
+        """Check tracked disappearances while the calibrated pocket mouths stayed visible."""
+        snapshot = self.snapshot(start - 2 * APPROACH, views[-1][0] if views else end)
+        paths, _ = snapshot._paths(start - 2 * APPROACH, end)
+        return detect_pockets(snapshot._tracks, paths, pockets, views, snapshot.ball_width, start, end)
 
     def paths(
         self,

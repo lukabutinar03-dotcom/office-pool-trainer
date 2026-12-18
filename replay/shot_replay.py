@@ -22,6 +22,7 @@ from statistics import median
 
 from frames import Frame, decode
 from history import FrameHistory
+from pocket_events import PocketEvent
 from replay_archive import SavedReplay
 from shots import MAX_FRAME_GAP, Balls, Shot, ShotDetector
 from table_area import TableArea
@@ -49,6 +50,7 @@ class Clip:
     key: str | None = field(default=None, compare=False)
     is_break: bool = False
     starting_balls: int | None = None
+    pocket_events: tuple[PocketEvent, ...] = ()
 
     @property
     def duration(self) -> float:
@@ -110,9 +112,13 @@ class ShotReplay:
         self._ball_counts = FrameHistory[int](
             self.clip_settings.before + settings.longest + settings.still + MAX_FRAME_GAP
         )
+        self._pocket_views = FrameHistory[frozenset[int] | None](self._ball_counts.seconds)
+        self._pocket_table: TableArea | None = None
         self._clock = clock
         self._history = history  # seconds of pictures the feeds keep, None for no limit
-        self._tracks = Trails(keep=history if trails else 2 * LOST, track_cue=True)
+        self._tracks = Trails(
+            keep=history if trails else max(2 * LOST, self._pocket_views.seconds), track_cue=True
+        )
         self.trails = self._tracks if trails else None
         self._observation: TableObservation | None = None
         self._tracking_failed = False
@@ -150,16 +156,24 @@ class ShotReplay:
         """Called by the table feed with every frame and its time."""
         shot = self.detector.update(t, frame)
         balls = self.detector.found
-        with self._lock:
-            self._ball_counts.push(t, len(balls) - len(balls.near_occlusion | balls.in_pocket_zone))
+        table = self.detector.table.area
+        pocket_view = balls.blocked_pockets
         cue = None
         try:
             cue = self._tracks.add(t, balls)
         except Exception:  # tracking identities must not stop shot detection
+            pocket_view = None
             if not self._tracking_failed:
                 log.exception("ball tracks failed")
             self._tracking_failed = True
-        self._observation = TableObservation(t, frame, balls, self.detector.table.area, cue)
+        with self._lock:
+            self._ball_counts.push(t, len(balls) - len(balls.near_occlusion | balls.in_pocket_zone))
+            if table is not self._pocket_table:
+                self._pocket_views.clear()
+                self._pocket_table = table
+            if table is not None and table.pockets:
+                self._pocket_views.push(t, pocket_view)
+        self._observation = TableObservation(t, frame, balls, table, cue)
         if shot is not None:
             self.add(shot, t)
 
@@ -203,6 +217,15 @@ class ShotReplay:
             clip = replace(clip_for(shot, self._shots, self.clip_settings, oldest), key=uuid.uuid4().hex)
             if clip.starting_balls is None:
                 clip = replace(clip, starting_balls=self._starting_ball_count(clip, shot.start))
+            if self._pocket_table is not None and self._pocket_views:
+                width, _ = self._pocket_table.size
+                pockets = [(x / width, y / width, r / width) for x, y, r in self._pocket_table.pockets]
+                views = self._pocket_views.between(shot.start - 1, now)
+                end = min(clip.end, shot.end + self.clip_settings.after)
+                events = self._tracks.pocket_events(pockets, views, shot.start, end)
+                clip = replace(
+                    clip, pocket_events=tuple(event for event in events if event.time >= clip.start)
+                )
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
             if playing is None:
@@ -318,6 +341,13 @@ class ShotReplay:
             }
             if playback.saved is not None:
                 replay["saved_feeds"] = list(playback.saved.frames)
+            if playback.clip.pocket_events:
+                shown_at = playback.clip.start + playback.position(now)
+                replay["pocket_events"] = [
+                    {"kind": event.kind, "pocket": event.pocket}
+                    for event in playback.clip.pocket_events
+                    if event.time <= shown_at
+                ]
         return {
             "shots": self._shots,
             "moving": self.detector.moving,
