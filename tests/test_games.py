@@ -90,8 +90,9 @@ def ok(answer: dict) -> dict:
 
 
 def add_players(table: Table, *names: str) -> list[int]:
+    action = "add_tournament_player" if table.state == "idle" else "add_player"
     for name in names:
-        ok(send(table, "add_player", name=name))
+        ok(send(table, action, name=name))
     view = table.view()
     return [next(p["id"] for p in view["players"] if p["name"] == n) for n in names]
 
@@ -132,15 +133,26 @@ def test_result_only_game_counts_camera_shots_and_saves_winner_after_restart(tab
     assert restarted.view()["game"]["detected_shots"] == 0
 
 
-def test_result_only_tournament_advances_declared_winner(table):
-    ok(send(table, "new_game", result_only=True))
-    players = add_players(table, "Ana", "Bor")
-    ok(send(table, "cancel"))
-    ok(send(table, "draw_tournament", kind="9-ball", players=players, result_only=True))
-    ok(send(table, "start_match", match=0, breaker=players[0]))
+@pytest.mark.parametrize("start_action", ["draw_tournament", "start_tournament"])
+def test_result_only_tournament_advances_declared_winner(table, store, clock, start_action):
+    players = add_players(table, "Ana", "Bor", "Cene")
+    ok(send(table, start_action, kind="9-ball", players=players, result_only=True))
+    opening, _ = table.view()["tournament"]["rounds"][0]
+    first, second = opening["players"]
+    if start_action == "draw_tournament":
+        ok(send(table, "start_match", match=0, breaker=first))
+    assert table.view()["game"]["result_only"]
     assert table.view()["game"]["score"] is None
-    ok(send(table, "end", winner=players[1]))
-    assert table.view()["tournament"]["winner"] == players[1]
+    ok(send(table, "end", winner=second))
+
+    table = Table(store, clock=clock)
+    final = table.view()["tournament"]["rounds"][1][0]
+    assert second in final["players"]
+    ok(send(table, "start_match", match=0, breaker=second))
+    assert table.view()["game"]["result_only"]
+    assert table.view()["game"]["score"] is None
+    ok(send(table, "end", winner=second))
+    assert table.view()["tournament"]["winner"] == second
 
 
 def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
@@ -155,6 +167,7 @@ def test_tournament_bye_abandoned_match_and_restart(table, store, clock):
     first, second = opening["players"]
     version = table.version
     ok(send(table, "start_match", match=0, breaker=first))
+    assert table.view()["game"]["score"] is not None
     assert send(table, "start_match", version=version, match=0, breaker=first)["conflict"]
     game_id = table.view()["game"]["id"]
     table = Table(store, clock=clock)
@@ -617,6 +630,50 @@ def test_wpa_replay_candidates_follow_shots_instead_of_confirmation_times(store,
     assert rack_score(table)["rack"]["candidates"] == []
     undo_ruling(table)
     assert rack_score(table)["rack"]["candidates"] == [second.key]
+
+
+def test_players_can_be_added_from_the_free_table(table):
+    assert table.view()["players"] == []
+    version = table.version
+
+    ana, bor = add_players(table, "Ana", "Bor")
+    view = table.view()
+    assert view["state"] == "idle"
+    assert view["version"] == version + 2
+    assert {player["id"] for player in view["players"]} == {ana, bor}
+    assert not send(table, "add_tournament_player", name="ana")["ok"]
+    ok(send(table, "draw_tournament", kind="8-ball", players=[ana, bor]))
+    assert not send(table, "add_tournament_player", name="Cene")["ok"]
+    ok(send(table, "new_game"))
+    assert not send(table, "add_tournament_player", version=version, name="Cene")["ok"]
+    assert table.view()["setup"]["picked"] == []
+
+
+@pytest.mark.parametrize("entrants", [2, 3, 5, 16])
+def test_start_tournament_draws_and_opens_first_match_once(table, store, clock, entrants):
+    players = add_players(table, *(f"Player {index}" for index in range(entrants)))
+    args = {"kind": "8-ball", "rulebook": WPA_EDITION, "players": players}
+    version = table.version
+    ok(send(table, "start_tournament", version=version, command_id="start-draw", **args))
+    view = table.view()
+    game = view["game"]
+    opening, *remaining = view["tournament"]["rounds"][0]
+    assert view["state"] == "playing"
+    assert view["version"] == version + 1
+    assert opening["game"] == game["id"]
+    assert opening["winner"] is None
+    assert [player["id"] for player in game["players"]] == opening["players"]
+    assert game["breaker"] == opening["players"][0]
+    assert game["rulebook"] == WPA_EDITION
+    assert all(match["game"] is None for match in remaining)
+    drawn_players = {player for match in [opening, *remaining] for player in match["players"] if player}
+    assert drawn_players == set(players)
+
+    ok(send(table, "start_tournament", version=version, command_id="start-draw", **args))
+    assert send(table, "start_tournament", version=version, **args)["conflict"]
+    assert table.version == version + 1
+    assert Table(store, clock=clock).view()["tournament"] == view["tournament"]
+    assert not send(table, "add_tournament_player", name="Cene")["ok"]
 
 
 def test_wpa_tournament_advances_only_when_the_rack_result_is_saved(table):

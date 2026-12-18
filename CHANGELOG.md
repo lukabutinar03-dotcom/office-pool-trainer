@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Add missing players during tournament setup, then draw the bracket and start the first match in one tap (#157).
 - Suppress false replay trails when a stationary ball's detected centre jumps between nearby spots (#144).
 - Recover individual balls in a tight rack when the foreground merges into a single patch (#52).
 - Keep clustered balls visible when their edges line up like a cue shaft (#52).
