@@ -147,6 +147,7 @@ class Balls:
     in_pocket_zone: frozenset[int] = frozenset()  # indices near a pocket, for shot motion
     diameters: np.ndarray = field(default_factory=lambda: np.zeros(0))  # equal-area widths in the small image
     pigments: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # BGR hue, NaN if unreliable
+    blurred: frozenset[int] = frozenset()  # round hits superseded by a streak for trail tracking only
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -634,13 +635,14 @@ def find_balls(
         # A short blur can have two distance-transform peaks from pixel sampling,
         # so check its shape before accepting the split or calling it round.
         height, length = sorted(mask.shape)
+        blurred = False
         if len(parts) < 3 and usual and 1.5 * height <= length <= 3 * usual * scale:
             ys, xs = np.nonzero(mask)
             direction = streak(np.column_stack((xs, ys)), len(xs), usual * scale, mask=mask)
             if direction is not None:
                 streaks.append((bx + xs.mean(), by + ys.mean()))
                 directions.append(direction)
-                continue
+                blurred = True
         part_size = usual
         if not parts:
             bh, bw = mask.shape
@@ -682,10 +684,10 @@ def find_balls(
             if not part_size or all(
                 abs(part_width / part_size - 1) <= SPLIT_PIECE for _, part_width in kept_parts
             ):
-                balls.extend((bx - 1, by - 1, part) for part, _ in kept_parts)
+                balls.extend((bx - 1, by - 1, part, blurred) for part, _ in kept_parts)
                 continue
         if ok:
-            balls.append((bx, by, mask))
+            balls.append((bx, by, mask, blurred))
             continue
         before_recovery = len(balls)
         if arm_mask is not None and width > largest:
@@ -705,11 +707,16 @@ def find_balls(
                         continue
                     part = (pieces[py : py + ph, px : px + pw] == i).astype(np.uint8)
                     if ball_like(pw, ph, area, scale) and pocket_size_ok(bx + px, by + py, part, piece_width):
-                        balls.append((bx + px, by + py, part))
-        if len(balls) == before_recovery and max(mask.shape) <= STREAK_LONGEST * largest * scale:
+                        balls.append((bx + px, by + py, part, blurred))
+        if (
+            not blurred
+            and len(balls) == before_recovery
+            and max(mask.shape) <= STREAK_LONGEST * largest * scale
+        ):
             others.append((bx, by, mask))  # maybe a ball's streak
     centres, widths, white, pigments = [], [], [], []
-    for bx, by, mask in balls:
+    blurred_hits = np.array([hit for _, _, _, hit in balls], dtype=bool)
+    for bx, by, mask, _ in balls:
         ys, xs = np.nonzero(mask)
         centres.append((bx + xs.mean(), by + ys.mean()))
         widths.append(float(np.sqrt(4 * len(xs) / np.pi)))
@@ -718,11 +725,11 @@ def find_balls(
         surface, cue_centre = white_surface(pixels, core)
         # The dimmest RGB channel gives the original brightness-weighted neutral
         # score. It can still seed a tentative track when only part is white.
-        neutral = pixels.min(axis=1).mean() / 255
+        low = pixels.min(axis=1)
+        neutral = low.mean() / 255
         white.append(max(neutral, (float(surface.mean()) + cue_centre) / 2))
         # Ignore white patches, highlights and low-chroma shadows. Normalising the remaining
         # pixels by their channel range makes their hue less dependent on lighting.
-        low = pixels.min(axis=1)
         chroma = pixels.max(axis=1) - low
         coloured = (chroma >= 40) & ~surface
         pigments.append(
@@ -737,6 +744,7 @@ def find_balls(
     if foreground is not None and len(centres):
         keep = ~along_cue(foreground, centres, widths, smallest)
         centres, widths, white, pigments = centres[keep], widths[keep], white[keep], pigments[keep]
+        blurred_hits = blurred_hits[keep]
     usual = float(np.median(widths)) if len(widths) else 0.0
     near_occlusion = frozenset(
         i
@@ -766,6 +774,7 @@ def find_balls(
         in_pocket_zone=in_pocket_zone,
         diameters=widths,
         pigments=pigments,
+        blurred=frozenset(np.flatnonzero(blurred_hits)),
     )
 
 

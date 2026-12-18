@@ -204,18 +204,21 @@ class Trails:
             if balls.width:
                 self.ball_width = balls.width / balls.picture_width
             width = self.ball_width
-            n = len(balls)  # the balls, then the streaks
-            points = np.concatenate((balls.centres, balls.streaks)) / balls.picture_width
+            clear = np.delete(np.arange(len(balls)), sorted(balls.blurred))
+            n = len(clear)  # the balls, then the streaks
+            points = np.concatenate((balls.centres[clear], balls.streaks)) / balls.picture_width
             if not len(points) or not width:
                 self._cue_seed = None
                 return None
-            whites: list[float | None] = [float(w) for w in balls.whiteness] + [None] * len(balls.streaks)
-            colours = np.concatenate((balls.whiteness, np.zeros(len(balls.streaks))))
+            whites: list[float | None] = [float(w) for w in balls.whiteness[clear]] + [None] * len(
+                balls.streaks
+            )
+            colours = np.concatenate((balls.whiteness[clear], np.zeros(len(balls.streaks))))
             extra = np.where(np.arange(len(points)) < n, 0.0, STREAK)
             pigments = np.full((len(points), 3), np.nan)
             if len(balls.pigments):
-                pigments[:n] = balls.pigments
-                pigments[list(balls.near_occlusion)] = np.nan
+                pigments[:n] = balls.pigments[clear]
+                pigments[np.flatnonzero(np.isin(clear, list(balls.near_occlusion)))] = np.nan
             clear_pigment = np.isfinite(pigments).all(axis=1)
             active_tracks, match_costs = [], []
             unresolved_cue: set[int] = set()
@@ -302,7 +305,8 @@ class Trails:
                     self._tracks.append(track)
                     if self.track_cue and j < n:
                         observed[j] = track
-            return self._identify_cue(t, observed, colours) if self.track_cue else None
+            cue = self._identify_cue(t, observed, colours) if self.track_cue else None
+            return None if cue is None else int(clear[cue])
 
     def _identify_cue(self, t: float, observed: dict[int, Track], whites: np.ndarray) -> int | None:
         current = next((i for i, track in observed.items() if track is self._cue_track), None)

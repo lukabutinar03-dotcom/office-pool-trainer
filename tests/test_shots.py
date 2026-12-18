@@ -154,12 +154,14 @@ def test_short_motion_blur_is_distinct_from_two_touching_balls():
     smeared = table(STILL_BALLS)
     cv2.line(smeared, (210, 183), (219, 182), WHITE, 10, cv2.LINE_AA)
     found = find_balls(smeared, settings)
-    assert len(found) == len(STILL_BALLS)
+    assert len(found) - len(found.blurred) == len(STILL_BALLS)
+    assert len(found.blurred) == 1
     assert found.streaks == pytest.approx(np.array([[214.5, 182.5]]), abs=1)
 
     touching = table([*STILL_BALLS, (210, 183, WHITE), (221, 182, WHITE)])
     found = find_balls(touching, settings)
     assert len(found) == len(STILL_BALLS) + 2
+    assert not found.blurred
     assert not len(found.streaks)
 
 

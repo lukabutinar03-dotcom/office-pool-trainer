@@ -374,6 +374,15 @@ def test_pigment_distinguishes_two_equally_white_balls():
     )
 
 
+def test_a_streak_observation_supersedes_round_hits_from_the_same_blob():
+    trails = Trails(track_cue=True)
+    play(trails, [balls((100, 200, 0.9))] * 4)
+    moving = with_streaks(balls((134, 200, 0.9), (144, 200, 0.9)), (139, 200, 1, 0))
+    assert trails.add(4 / FPS, replace(moving, blurred=frozenset({0, 1}))) is None
+    (cue,) = trails._tracks
+    assert cue.points[-1] == pytest.approx((139 / PICTURE, 200 / PICTURE))
+
+
 def test_positions_are_kept_only_as_long_as_the_pictures():
     trails = Trails(keep=2.0)
     play(trails, [balls((400, 300, 0.2))] * 150 + [balls((400, 300, 0.8))] * 150)  # 10 s, still
