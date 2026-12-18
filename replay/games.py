@@ -69,7 +69,9 @@ TOURNAMENT_ACTIONS = frozenset({"draw_tournament", "start_tournament", "start_ma
 VERSIONED |= TOURNAMENT_ACTIONS
 RACK_ACTIONS = frozenset({"rack_shot", "rack_choice", "rack_undo", "rack_stalemate"})
 SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"}) | RACK_ACTIONS
-ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip", "sound", "rack", "rack_replay"}
+ACTIONS = VERSIONED | SCORING | {
+    "add_player", "add_tournament_player", "replay", "skip", "sound", "rack", "rack_replay"
+}  # fmt: skip
 NINE_BALL_RULINGS = ("shot", "push_out", "take", "hand_back", "warn", "undo")
 REFUSED_IN = {"idle": "No game is on.", "setup": "A game is being set up.", "playing": "A game is on."}
 
@@ -290,8 +292,13 @@ class Table:
                 raise Refused("Record and confirm the rack's result first.")
             return self._end_game(game, winner, now)
 
-        if action == "add_player":
-            if s.name != "idle":
+        if action in ("add_player", "add_tournament_player"):
+            if action == "add_tournament_player":
+                self._need("idle")
+                tournament = self._tournament()
+                if tournament and tournament["winner"] is None:
+                    raise Refused("Finish or cancel the current tournament first.")
+            else:
                 self._need("setup")
             name = c.get("name")
             if not isinstance(name, str):

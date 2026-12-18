@@ -67,7 +67,7 @@ async function send(action, args = {}, keep = false) {
         else if (answer.error) note(answer.error);
         else if (answer.ok) note(CONFIRMATIONS[action] || "", "success");
         if ((answer.ok || answer.conflict) && !keep) {
-          local = action === "add_player" && local === "tournament-add" ? "tournament" : null;
+          local = action === "add_tournament_player" && local === "tournament-add" ? "tournament" : null;
         }
         show(answer.view);
         return answer;
@@ -145,6 +145,10 @@ function addingPlayer() {
   return local === "add" || local === "tournament-add";
 }
 
+function settingUpTournament() {
+  return local === "tournament" || local === "tournament-add";
+}
+
 function typingName() {
   const focused = document.activeElement;
   return focused !== null && focused.matches("form.name input");
@@ -162,6 +166,7 @@ function show(next) {
     || next.game_over !== view.game_over;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
   if (view?.game?.score?.rack?.revision !== next.game?.score?.rack?.revision) local = null;
+  if (settingUpTournament() && next.tournament?.winner === null) local = null;
   if (local === "cancel-tournament" && next.version !== view.version) local = null;
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
@@ -194,6 +199,7 @@ const CONFIRMATIONS = {
   rack_undo: "Rack action undone.",
   undo: "Last action undone.",
   add_player: "Player added.",
+  add_tournament_player: "Player added.",
 };
 
 function note(text, tone = "pending") {
@@ -257,8 +263,7 @@ function renderIdle(box, actions) {
     header("Table's free", "Play a game");
   }
 
-  if ((local === "tournament" || local === "tournament-add")
-      && (!view.tournament || view.tournament.winner !== null)) {
+  if (settingUpTournament()) {
     renderTournamentSetup(box, actions);
     return;
   }
@@ -414,7 +419,8 @@ function addPlayerControl(prompt, returnTo) {
     event.preventDefault();
     if (!busy && input.value.trim()) {
       waiting = false;
-      send("add_player", { name: input.value });
+      const action = prompt === "tournament-add" ? "add_tournament_player" : "add_player";
+      send(action, { name: input.value });
     }
   });
   return form;

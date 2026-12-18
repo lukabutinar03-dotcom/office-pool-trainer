@@ -90,8 +90,9 @@ def ok(answer: dict) -> dict:
 
 
 def add_players(table: Table, *names: str) -> list[int]:
+    action = "add_tournament_player" if table.state == "idle" else "add_player"
     for name in names:
-        ok(send(table, "add_player", name=name))
+        ok(send(table, action, name=name))
     view = table.view()
     return [next(p["id"] for p in view["players"] if p["name"] == n) for n in names]
 
@@ -590,7 +591,12 @@ def test_players_can_be_added_from_the_free_table(table):
     assert view["state"] == "idle"
     assert view["version"] == version + 2
     assert {player["id"] for player in view["players"]} == {ana, bor}
-    assert not send(table, "add_player", name="ana")["ok"]
+    assert not send(table, "add_tournament_player", name="ana")["ok"]
+    ok(send(table, "draw_tournament", kind="8-ball", players=[ana, bor]))
+    assert not send(table, "add_tournament_player", name="Cene")["ok"]
+    ok(send(table, "new_game"))
+    assert not send(table, "add_tournament_player", version=version, name="Cene")["ok"]
+    assert table.view()["setup"]["picked"] == []
 
 
 @pytest.mark.parametrize("entrants", [2, 3, 5, 16])
@@ -617,7 +623,7 @@ def test_start_tournament_draws_and_opens_first_match_once(table, store, clock, 
     assert send(table, "start_tournament", version=version, **args)["conflict"]
     assert table.version == version + 1
     assert Table(store, clock=clock).view()["tournament"] == view["tournament"]
-    assert not send(table, "add_player", name="Cene")["ok"]
+    assert not send(table, "add_tournament_player", name="Cene")["ok"]
 
 
 def test_wpa_tournament_advances_only_when_the_rack_result_is_saved(table):

@@ -161,7 +161,7 @@ function load(file, document, globals = {}) {
     request = async (url, options) => {
       const command = JSON.parse(options.body);
       commands.push(command);
-      const players = command.action === "add_player"
+      const players = command.action === "add_tournament_player"
         ? [...view.players, { id: view.players.length + 1, name: command.name }]
         : view.players;
       const state = command.action === "start_tournament" ? "playing" : "idle";
@@ -205,11 +205,16 @@ function load(file, document, globals = {}) {
     startButton().events.click();
     await new Promise(setImmediate);
     assert.equal(run('JSON.stringify(commands.map(({ action }) => action))'),
-      '["add_player","add_player","start_tournament"]');
+      '["add_tournament_player","add_tournament_player","start_tournament"]');
     assert.equal(run('view.state'), 'playing');
     assert.equal(run('local'), null);
     assert.equal(run('commands.at(-1).kind'), '9-ball');
     assert.equal(run('commands.at(-1).players.join(",")'), '1,2');
+    run(`renderTournament = () => {};
+      show({ ...view, state: "idle", version: view.version + 1 });
+      local = "tournament-add";
+      show({ ...view, tournament: { winner: null, rounds: [] }, version: view.version + 1 });`);
+    assert.equal(run('local'), null);
   })().catch((error) => {
     console.error(error);
     process.exitCode = 1;
