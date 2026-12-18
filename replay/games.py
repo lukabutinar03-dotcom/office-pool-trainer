@@ -129,12 +129,14 @@ class Table:
         shots: ShotControl | None = None,
         clock: Callable[[], float] = time.time,
         default_kind: str = KINDS[0],
+        snooker_shots: ShotControl | None = None,
     ):
         if default_kind not in GAME_KINDS:
             raise ValueError(f"unknown kind of game {default_kind!r}, not one of {', '.join(GAME_KINDS)}")
         self._default_kind = default_kind  # before the first game
         self._store = store
         self._shots = shots
+        self._snooker_shots = snooker_shots
         self._clock = clock
         self._lock = threading.Lock()
         # Starts from the time in milliseconds, so a version from before a restart is never mistaken for a
@@ -144,11 +146,15 @@ class Table:
         # sound never makes another phone's tap a conflict, but a remote waiting for a change still sees them.
         self._settings = 0
         self._state = _State()
+        last = store.last_game()
+        self._last_kind = last.kind if last is not None else default_kind
         game = store.current_game()  # a game survives a restart (a deploy)
         if game is not None:
             self._state = _State("playing", game=game)
         if shots is not None:
             shots.add_listener(self.shot_detected)
+        if snooker_shots is not None:
+            snooker_shots.add_listener(lambda shot, now: self.shot_detected(shot, now, snooker=True))
 
     @property
     def version(self) -> int:
@@ -166,13 +172,19 @@ class Table:
         """The kind of game on the table: the one being played or set up, else the last one played, else the
         default (`default_kind`). The virtual table expects its balls."""
         with self._lock:
-            s = self._state
-            if s.game is not None:
-                return s.game.kind
-            if s.setup is not None:
-                return s.setup.kind
-            last = self._store.last_game()
-            return last.kind if last is not None and last.kind in GAME_KINDS else self._default_kind
+            return self._kind()
+
+    def _kind(self) -> str:
+        s = self._state
+        game = s.game or s.setup
+        if game is not None:
+            return game.kind
+        return self._last_kind if self._last_kind in GAME_KINDS else self._default_kind
+
+    def _shot_control(self) -> ShotControl | None:
+        if self._snooker_shots is not None and self._kind() == "snooker":
+            return self._snooker_shots
+        return self._shots
 
     # --- commands
 
@@ -195,6 +207,7 @@ class Table:
                 return {**saved, "repeat": True}
             now = self._clock()
             before = self._state
+            previous_shots = self._shot_control()
             changed = False
             setting = False
             try:
@@ -217,6 +230,10 @@ class Table:
                 self._state = before  # nothing was saved, so nothing happened
                 raise
             if changed:
+                if before.game is not None and self._state.name == "idle":
+                    self._last_kind = before.game.kind
+                if previous_shots is not None and previous_shots is not self._shot_control():
+                    previous_shots.skip()
                 self._version += 1
             if setting:
                 self._settings += 1
@@ -230,12 +247,13 @@ class Table:
         if action in TOURNAMENT_ACTIONS:
             return self._tournament_command(action, c, now)
         if action == "replay":
-            if self._shots is None or not self._shots.replay_last():
+            shots = self._shot_control()
+            if shots is None or not shots.replay_last():
                 raise Refused("No shot to replay yet.")
             return False
         if action == "skip":
-            if self._shots is not None:
-                self._shots.skip()
+            if (shots := self._shot_control()) is not None:
+                shots.skip()
             return False
         if action in ("new_game", "rematch"):
             self._need("idle")
@@ -369,7 +387,8 @@ class Table:
             raise Refused("That replay is not from this rack.")
         if game.rack_engine == "eight_ball" and detections[key] < self._eight_ball_rack(game).started_at:
             raise Refused("That replay is not from this rack.")
-        if self._shots is None or not self._shots.replay_by_key(key):
+        shots = self._shot_control()
+        if shots is None or not shots.replay_by_key(key):
             raise Refused("The footage for that shot is unavailable.")
         return False
 
@@ -593,12 +612,14 @@ class Table:
 
     # --- shots
 
-    def shot_detected(self, shot: Shot, now: float) -> None:
+    def shot_detected(self, shot: Shot, now: float, *, snooker: bool = False) -> None:
         """A shot has ended (from the shot detector, on its reader thread). `shot` and `now` are on the
         detector's clock; the shot is saved on this one. Counts only while a game is on."""
         with self._lock:
             game = self._state.game
             if self._state.name != "playing" or game is None:
+                return
+            if self._snooker_shots is not None and snooker != (game.kind == "snooker"):
                 return
             wall = self._clock()
             start, end = wall - (now - shot.start), wall - (now - shot.end)
@@ -673,6 +694,7 @@ class Table:
                 # How each kind is scored (game_kinds.py): the remote's buttons, the screen's wording.
                 "rules": {name: kind.rules() for name, kind in GAME_KINDS.items()},
                 "players": [{"id": p.id, "name": p.name} for p in players],
+                "kind": self._kind(),
                 "setup": None,
                 "game": None,
                 "last": None,

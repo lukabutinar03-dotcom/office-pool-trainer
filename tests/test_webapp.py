@@ -50,6 +50,67 @@ class FakeFeed:
         return self.buffered
 
 
+def test_switches_live_and_replay_feeds_when_choosing_snooker():
+    pool, snooker = FakeFeed("table"), FakeFeed("table")
+    pool.live, pool.delayed = b"pool live", b"pool replay"
+    clock = lambda: 10.0  # noqa: E731
+    pool_shots, snooker_shots = (ShotReplay(clock=clock, trails=False) for _ in range(2))
+    app = create_app(pool, shots=pool_shots, snooker=(snooker, snooker_shots), clock=clock)
+    stream = next(route.endpoint for route in app.routes if route.path == "/stream/{name}/{view}")
+
+    async def picture(view, camera=None):
+        body = stream("table", view, camera).body_iterator
+        try:
+            return await asyncio.wait_for(anext(body), timeout=1.0)
+        finally:
+            await body.aclose()
+
+    with TestClient(app) as client:
+        command_id = 0
+
+        def command(action, **fields):
+            nonlocal command_id
+            command_id += 1
+            body = {
+                "id": f"command-{command_id}",
+                "action": action,
+                "version": client.get("/api/table").json()["version"],
+                **fields,
+            }
+            assert client.post("/api/command", json=body).json()["ok"]
+
+        assert pool.started and snooker.started
+        assert asyncio.run(picture("live")) == mjpeg_part(pool.live)
+        assert asyncio.run(picture("replay")) == mjpeg_part(pool.delayed)
+        pool_shots.add(Shot(7.0, 9.0), 10.0)
+
+        command("new_game")
+        command("kind", kind="snooker")
+        status = client.get("/api/status").json()
+        assert status["camera"] == "snooker"
+        assert not status["feeds"]["table"]["connected"]
+        assert status["shots"]["replay"] is None
+
+        snooker.live = b"snooker live"
+        assert asyncio.run(picture("live", "snooker")) == mjpeg_part(snooker.live)
+        assert not client.get("/api/status").json()["feeds"]["table"]["replay_ready"]
+        snooker.delayed = b"snooker delayed"
+        assert asyncio.run(picture("replay")) == mjpeg_part(snooker.delayed)
+        clip = snooker_shots.add(Shot(7.0, 9.0), 10.0)
+        snooker.history[clip.start] = b"snooker shot"
+        assert asyncio.run(picture("shot", "snooker")) == mjpeg_part(b"snooker shot")
+        assert client.post("/api/shots/skip").json()["skipped"]
+        assert client.post("/api/shots/replay").json()["replaying"]
+
+        command("kind", kind="9-ball")
+        assert client.get("/api/status").json()["shots"]["replay"] is None
+        assert asyncio.run(picture("live", "pool")) == mjpeg_part(pool.live)
+        command("kind", kind="snooker")
+        command("cancel")
+        assert client.get("/api/status").json()["camera"] == "pool"
+    assert pool.stopped and snooker.stopped
+
+
 def test_pick_item_follows_the_screen_rules():
     feed = FakeFeed("table")
     assert pick_item(feed, "replay", 0) is None  # no signal

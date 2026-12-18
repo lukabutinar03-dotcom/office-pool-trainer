@@ -28,6 +28,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -96,6 +97,7 @@ class StreamFeed(Protocol):
     def item_at(self, t: float) -> Item | None: ...
 
     def buffered_seconds(self, now: float) -> float: ...
+    def clip_frames(self, start: float, end: float) -> list[tuple[float, Item]]: ...
 
 
 def newest_frame(feed: StreamFeed) -> Frame | None:
@@ -129,7 +131,11 @@ def pick_item(feed: StreamFeed, view: str, now: float, shot_time: float | None =
 
 
 def shot_with_trails(
-    feed: StreamFeed, shots: ShotReplay, clock: Callable[[], float], recorder: GameRecorder | None = None
+    feed: StreamFeed,
+    shots: ShotReplay,
+    clock: Callable[[], float],
+    recorder: GameRecorder | None = None,
+    camera: str = "pool",
 ) -> tuple[Callable[[], Item | None], Callable[[Item], Item]]:
     """`next_item` and `finish` for `mjpeg`: the table camera's `shot` view (see `pick_item`) with the balls'
     trails drawn on it. `next_item` remembers which moment of the replay the picture it picked shows, and
@@ -145,7 +151,7 @@ def shot_with_trails(
         return live if old is None else old
 
     def finish(item: Item) -> Item:
-        if recorder is not None and recorder.hides_replay_trails():
+        if recorder is not None and recorder.hides_replay_trails(camera):
             return item
         return shots.with_trails(item, shown[0])
 
@@ -215,6 +221,7 @@ def create_app(
     sounds: Path | None = None,
     archive: ReplayArchive | None = None,
     recorder: GameRecorder | None = None,
+    snooker: tuple[StreamFeed, ShotReplay] | None = None,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops.
 
@@ -224,6 +231,9 @@ def create_app(
     the folder of sound files of your own; without it, the screen only has its own sounds.
     """
     shots = shots or ShotReplay(clock=clock)
+    cameras = {"pool": (table, shots)}
+    if snooker is not None:
+        cameras["snooker"] = snooker
     shots.replay_sources(
         lambda t: table.item_at(t) is not None,
         archive.load_last if archive else None,
@@ -231,18 +241,39 @@ def create_app(
     )
     if archive is not None:
         shots.add_clip_listener(archive.record)
+    if snooker is not None:
+        snooker_feed, snooker_shots = snooker
+        snooker_shots.replay_sources(
+            lambda t: snooker_feed.item_at(t) is not None,
+            partial(archive.load_last, camera="snooker") if archive else None,
+            archive.load_key if archive else None,
+        )
+        if archive is not None:
+            snooker_feeds = (snooker_feed, stroke) if stroke is not None else (snooker_feed,)
+            snooker_shots.add_clip_listener(
+                partial(archive.record, camera="snooker", feeds=snooker_feeds, trails=snooker_shots.trails)
+            )
     window = window if window is not None else ScreenWindow()
-    games = games if games is not None else Table(Store(":memory:"), shots)
+    games = (
+        games
+        if games is not None
+        else Table(Store(":memory:"), shots, snooker_shots=snooker[1] if snooker else None)
+    )
     qr = qr_svg(remote_url)
     remote = urlsplit(remote_url)
     default_port = ":443" if remote.scheme == "https" else ":80"
     remote_authority = remote.netloc.lower()
     remote_hosts = {remote_authority, remote_authority.removesuffix(default_port)} - {""}
-    feeds = {f.name: f for f in (table, stroke) if f is not None}
+    feeds = [feed for feed, _ in cameras.values()]
+    if stroke is not None:
+        feeds.append(stroke)
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
     static_files = {p.name: p for p in STATIC.iterdir() if p.is_file()}
     interval = 1.0 / (2 * max(1, fps))  # look twice per camera frame, so frames go out with little delay
     looked: dict = {"at": None, "found": {}}
+
+    def camera_for(kind: str) -> str:
+        return "snooker" if snooker is not None and kind == "snooker" else "pool"
 
     def own_sounds() -> dict[str, Path]:
         """The sounds folder's files, looked up again at most every few seconds (the status is asked for
@@ -254,10 +285,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        for f in feeds.values():
+        for f in feeds:
             f.start()
         yield
-        for f in feeds.values():
+        for f in feeds:
             f.stop()
 
     app = FastAPI(title="Office pool trainer", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -280,13 +311,20 @@ def create_app(
     @app.get("/api/status")
     def status() -> dict:
         now = clock()
+        table_view = games.view()
+        camera = camera_for(table_view["kind"])
+        feed, replay = cameras[camera]
+        statuses = {"table": feed_status(feed, now)}
+        if stroke is not None:
+            statuses["stroke"] = feed_status(stroke, now)
         return {
             "started": started,
-            "delay": table.delay,
-            "feeds": {name: feed_status(f, now) for name, f in feeds.items()},
-            "shots": shots.status(now),
+            "delay": feed.delay,
+            "feeds": statuses,
+            "camera": camera,
+            "shots": replay.status(now),
             "window_controls": window.available,
-            "table": games.view(),
+            "table": table_view,
             "remote_url": remote_url,
             "sounds": sound_urls(own_sounds()),
         }
@@ -297,12 +335,14 @@ def create_app(
         told apart as the balls of the game on the table. A plain function, so FastAPI runs it on a worker
         thread and the streams don't wait for it. Measured on the raw frame, like the detector, not the
         JPEG."""
-        frame = newest_frame(table)
+        kind_name = games.kind()
+        feed, replay = cameras[camera_for(kind_name)]
+        frame = newest_frame(feed)
         if frame is None:
             return {"connected": False}
-        kind = GAME_KINDS.get(games.kind())  # None for a game of a kind no longer known: balls not told
-        detector = shots.detector
-        observation = shots.table_observation(frame, clock())
+        kind = GAME_KINDS.get(kind_name)  # None for a game of a kind no longer known: balls not told
+        detector = replay.detector
+        observation = replay.table_observation(frame, clock())
         if observation is None:
             layout = table_layout(frame, detector.settings, kind, detector.table.area, cue=CueIdentity(None))
         else:
@@ -356,12 +396,12 @@ def create_app(
     @app.post("/api/shots/replay")
     def replay_last_shot() -> dict:
         """Play the last shot again (for a missed or skipped replay)."""
-        return {"replaying": shots.replay_last()}
+        return {"replaying": cameras[camera_for(games.kind())][1].replay_last()}
 
     @app.post("/api/shots/skip")
     def skip_replay() -> dict:
         """Stop the shot replay and go back to live (for a wrong detection)."""
-        return {"skipped": shots.skip()}
+        return {"skipped": cameras[camera_for(games.kind())][1].skip()}
 
     @app.get("/api/shots/saved")
     def saved_replays() -> list[dict]:
@@ -420,7 +460,7 @@ def create_app(
 
     @app.post("/api/shots/saved/{replay_id}")
     def play_saved_replay(replay_id: int) -> dict:
-        shots.play_saved(load_saved_replay(replay_id))
+        cameras[camera_for(games.kind())][1].play_saved(load_saved_replay(replay_id))
         return {"replaying": True}
 
     def recording_controls(request: Request) -> GameRecorder:
@@ -461,10 +501,11 @@ def create_app(
     @app.post("/api/game-recordings/start")
     def start_game_recording(request: Request, show_replay_trails: bool = True) -> dict:
         recording = recording_controls(request)
-        if table.live_item() is None:
+        camera = camera_for(games.kind())
+        if cameras[camera][0].live_item() is None:
             raise HTTPException(409, "Wait for the table camera to reconnect.")
         try:
-            if not recording.start(show_replay_trails=show_replay_trails):
+            if not recording.start(show_replay_trails=show_replay_trails, camera=camera):
                 raise HTTPException(409, "A game recording is already in progress.")
         except OSError as error:
             if error.errno == errno.ENOSPC:
@@ -475,7 +516,8 @@ def create_app(
     @app.post("/api/game-recordings/{recording_id}/stop")
     def stop_game_recording(recording_id: str, request: Request) -> dict:
         recording = recording_controls(request)
-        if not recording.stop(recording_id, camera_connected=table.live_item() is not None):
+        feed = cameras[recording.camera][0]
+        if not recording.stop(recording_id, camera_connected=feed.live_item() is not None):
             raise HTTPException(409, "That game recording has already ended.")
         return recording.status()
 
@@ -506,23 +548,27 @@ def create_app(
         return {"windows": found}
 
     @app.get("/stream/{name}/{view}")
-    def stream(name: str, view: str) -> StreamingResponse:
-        feed = feeds.get(name)
+    def stream(name: str, view: str, camera: str | None = None) -> StreamingResponse:
+        camera = camera_for(games.kind()) if camera is None else camera
+        if camera not in cameras:
+            raise HTTPException(404)
+        table_feed, replay = cameras[camera]
+        feed = table_feed if name == "table" else stroke if name == "stroke" else None
         finish = None
         if view == "saved" and name in ("table", "stroke") and archive is not None:
 
             def next_item() -> Item | None:
-                return shots.saved_frame(name, clock())
+                return replay.saved_frame(name, clock())
         else:
             if feed is None or view not in VIEWS:
                 raise HTTPException(404)
 
             def next_item() -> Item | None:
                 now = clock()
-                return pick_item(feed, view, now, shots.frame_time(now))
+                return pick_item(feed, view, now, replay.frame_time(now))
 
-            if feed is table and view == "shot" and shots.trails is not None:
-                next_item, finish = shot_with_trails(feed, shots, clock, recorder)
+            if feed is table_feed and view == "shot" and replay.trails is not None:
+                next_item, finish = shot_with_trails(feed, replay, clock, recorder, camera)
         frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE

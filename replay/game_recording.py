@@ -39,8 +39,13 @@ class GameRecorder:
         self._show_replay_trails = True
         self._error: str | None = None
         self._last_frame = 0.0
+        self._camera = "pool"
 
-    def start(self, *, show_replay_trails: bool = True) -> bool:
+    @property
+    def camera(self) -> str:
+        return self._camera
+
+    def start(self, *, show_replay_trails: bool = True, camera: str = "pool") -> bool:
         with self._changed:
             if self._thread is not None:
                 return False
@@ -50,6 +55,7 @@ class GameRecorder:
             self._id = str(time.time_ns())
             self._saving = False
             self._show_replay_trails = show_replay_trails
+            self._camera = camera
             self._error = None
             self._last_frame = time.monotonic()
             self._thread = threading.Thread(target=self._write, args=(self._id,), name="game-recorder")
@@ -75,9 +81,9 @@ class GameRecorder:
         if thread is not None:
             thread.join()
 
-    def add_frame(self, timestamp: float, frame: Frame) -> None:
+    def add_frame(self, timestamp: float, frame: Frame, *, camera: str = "pool") -> None:
         with self._changed:
-            if self._id is None or self._saving or timestamp < self._last_frame:
+            if self._id is None or self._saving or camera != self._camera or timestamp < self._last_frame:
                 return
             if self._finish_if_camera_lost(timestamp):
                 return
@@ -97,9 +103,14 @@ class GameRecorder:
                 "show_replay_trails": self._show_replay_trails,
             }
 
-    def hides_replay_trails(self) -> bool:
+    def hides_replay_trails(self, camera: str = "pool") -> bool:
         with self._changed:
-            return self._id is not None and not self._saving and not self._show_replay_trails
+            return (
+                self._id is not None
+                and not self._saving
+                and camera == self._camera
+                and not self._show_replay_trails
+            )
 
     def recordings(self) -> list[dict]:
         files = []

@@ -111,7 +111,9 @@ class ReplayArchive:
                             WHERE id IN (SELECT id FROM detections WHERE is_break AND NOT previous)
                         """)
                 db.execute("CREATE INDEX IF NOT EXISTS replay_keys ON replays (replay_key)")
-        self._latest_saved: tuple[Clip, int] | None = None
+                if "camera" not in columns:
+                    db.execute("ALTER TABLE replays ADD COLUMN camera TEXT NOT NULL DEFAULT 'pool'")
+        self._latest_saved: dict[str, tuple[Clip, int]] = {}
         self._stopping = threading.Event()
         self._capture = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-capture")
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-archive")
@@ -123,30 +125,44 @@ class ReplayArchive:
             db.execute("PRAGMA foreign_keys = ON")
             yield db
 
-    def record(self, clip: Clip, now: float) -> None:
+    def record(
+        self,
+        clip: Clip,
+        now: float,
+        *,
+        camera: str = "pool",
+        feeds: tuple[ReplayFeed, ...] | None = None,
+        trails: Trails | None = None,
+    ) -> None:
         """Capture at the end of post-roll, independently of encoding and SQLite writes."""
         recorded_at = time.time()
+        if feeds is None:
+            feeds, trails = self._feeds, self._trails
         snapshot = (
-            self._snapshot(clip) if clip.end <= now else self._capture.submit(self._after_post_roll, clip)
+            self._snapshot(clip, feeds, trails)
+            if clip.end <= now
+            else self._capture.submit(self._after_post_roll, clip, feeds, trails)
         )
-        self._writer.submit(self._save, clip, recorded_at, snapshot)
+        self._writer.submit(self._save, clip, recorded_at, snapshot, camera)
 
     def close(self) -> None:
         self._stopping.set()
         self._capture.shutdown()
         self._writer.shutdown()
 
-    def _after_post_roll(self, clip: Clip) -> ReplaySnapshot:
+    def _after_post_roll(
+        self, clip: Clip, feeds: tuple[ReplayFeed, ...], trails: Trails | None
+    ) -> ReplaySnapshot:
         self._stopping.wait(max(0.0, clip.end - self._clock()))
-        return self._snapshot(clip)
+        return self._snapshot(clip, feeds, trails)
 
-    def _snapshot(self, clip: Clip) -> ReplaySnapshot:
-        frames = {feed.name: feed.clip_frames(clip.start, clip.end) for feed in self._feeds}
-        trails = self._trails.snapshot(clip.start, clip.end) if self._trails is not None else None
-        return ReplaySnapshot(frames, trails)
+    @staticmethod
+    def _snapshot(clip: Clip, feeds: tuple[ReplayFeed, ...], trails: Trails | None) -> ReplaySnapshot:
+        frames = {feed.name: feed.clip_frames(clip.start, clip.end) for feed in feeds}
+        return ReplaySnapshot(frames, trails.snapshot(clip.start, clip.end) if trails is not None else None)
 
     def _save(
-        self, clip: Clip, recorded_at: float, snapshot: ReplaySnapshot | Future[ReplaySnapshot]
+        self, clip: Clip, recorded_at: float, snapshot: ReplaySnapshot | Future[ReplaySnapshot], camera: str
     ) -> None:
         try:
             if isinstance(snapshot, Future):
@@ -170,11 +186,20 @@ class ReplayArchive:
                 # Keep the raw detection so a suppressed clip also blocks the next candidate in its run.
                 replay = db.execute(
                     """INSERT INTO replays (recorded_at, duration, replay_key, is_break, break_start,
-                                            starting_balls)
+                                            starting_balls, camera)
                        VALUES (?, ?, ?, ?, ? AND NOT COALESCE(
-                           (SELECT is_break FROM replays ORDER BY id DESC LIMIT 1), 0
-                       ), ?)""",
-                    (recorded_at, clip.duration, clip.key, clip.is_break, clip.is_break, clip.starting_balls),
+                           (SELECT is_break FROM replays WHERE camera = ? ORDER BY id DESC LIMIT 1), 0
+                       ), ?, ?)""",
+                    (
+                        recorded_at,
+                        clip.duration,
+                        clip.key,
+                        clip.is_break,
+                        clip.is_break,
+                        camera,
+                        clip.starting_balls,
+                        camera,
+                    ),
                 ).lastrowid
                 db.executemany(
                     "INSERT INTO frames (replay, feed, position, jpeg) VALUES (?, ?, ?, ?)",
@@ -186,7 +211,7 @@ class ReplayArchive:
                     )""",
                     (REPLAY_LIMIT,),
                 )
-            self._latest_saved = (clip, replay)
+            self._latest_saved[camera] = (clip, replay)
         except Exception:
             log.exception("shot %d: could not save replay", clip.number)
 
@@ -196,12 +221,14 @@ class ReplayArchive:
                 dict(row, is_break=bool(row["is_break"]), is_last_shot=bool(row["is_last_shot"]))
                 for row in db.execute(
                     """WITH breaks AS (
-                           SELECT id, LAG(id, 1, 0) OVER (ORDER BY id) AS previous_break
+                           SELECT id, camera,
+                                  LAG(id, 1, 0) OVER (PARTITION BY camera ORDER BY id) AS previous_break
                            FROM replays WHERE break_start
                        ), last_shots AS (
                            SELECT MAX(shot.id) AS id
                            FROM breaks JOIN replays AS shot
-                               ON shot.id > breaks.previous_break AND shot.id < breaks.id
+                               ON shot.camera = breaks.camera
+                               AND shot.id > breaks.previous_break AND shot.id < breaks.id
                            WHERE NOT shot.is_break AND shot.starting_balls BETWEEN 2 AND 3
                            GROUP BY breaks.id
                        )
@@ -211,11 +238,15 @@ class ReplayArchive:
                 )
             ]
 
-    def load_last(self, clip: Clip | None) -> SavedReplay | None:
+    def load_last(self, clip: Clip | None, *, camera: str = "pool") -> SavedReplay | None:
         """Load the exact in-process clip, or the latest saved one after a restart."""
         if clip is None:
-            return self.load(None)
-        saved = self._latest_saved
+            with self._connect() as db:
+                replay_id = db.execute("SELECT MAX(id) FROM replays WHERE camera = ?", (camera,)).fetchone()[
+                    0
+                ]
+                return self._load(db, replay_id) if replay_id is not None else None
+        saved = self._latest_saved.get(camera)
         return self.load(saved[1]) if saved is not None and saved[0] is clip else None
 
     def load(self, replay_id: int | None) -> SavedReplay | None:

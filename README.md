@@ -181,7 +181,9 @@ Useful options (all in `python replay/web.py --help`):
 
 | Option | What it does |
 |---|---|
-| `--camera` | Table camera: device index (`0`), stream URL, video file or `test` |
+| `--camera` | Pool table camera: device index (`0`), stream URL, video file or `test` |
+| `--snooker-camera` | Optional second overhead camera. The screen switches to it when you choose Snooker in game setup and back when you choose a pool game. |
+| `--snooker-crop`, `--snooker-rotate` | Crop and rotate the snooker picture independently of the pool picture. |
 | `--stroke` | Second camera for the stroke, shown on the right, for example a phone running an IP camera app (`http://<phone>:8080/video`) |
 | `--delay` | Seconds of delay for the fixed delay view, key `d` (default 10) |
 | `--game` | The kind of game before the first one is played: `8-ball` (default), `9-ball` or `snooker` (for the virtual table) |

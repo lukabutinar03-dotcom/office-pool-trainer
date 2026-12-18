@@ -61,6 +61,11 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    For the office table, use `-Camera 0 -ExtraArgs '--crop 469,300,1002,722 --straighten'`
    (see [camera.md](camera.md)); the script adds `--data` and `--host 0.0.0.0` itself.
 
+   For a second USB camera over the snooker table, append `--snooker-camera 1` inside `-ExtraArgs`
+   using its actual device index. Choose Snooker in game setup to check the feed. Use
+   `--snooker-crop x,y,w,h` and `--snooker-rotate 180` as needed for that camera. Both cameras stay
+   open so the screen can switch immediately and keep a separate replay buffer for each table.
+
    The script also adds the Windows Firewall rule that lets phones reach the remote (see
    [Phones on the office Wi-Fi](#phones-on-the-office-wi-fi)). `-LocalOnly` keeps the app on this PC instead.
 

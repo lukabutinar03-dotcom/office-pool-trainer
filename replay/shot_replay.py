@@ -146,7 +146,7 @@ class ShotReplay:
         """Call a listener for each new clip, including those that do not play automatically."""
         self._clip_listeners.append(listener)
 
-    def on_frame(self, t: float, frame: Frame) -> None:
+    def on_frame(self, t: float, frame: Frame, *, active: Callable[[], bool] | None = None) -> None:
         """Called by the table feed with every frame and its time."""
         shot = self.detector.update(t, frame)
         balls = self.detector.found
@@ -160,7 +160,7 @@ class ShotReplay:
                 log.exception("ball tracks failed")
             self._tracking_failed = True
         self._observation = TableObservation(t, frame, balls, self.detector.table.area, cue)
-        if shot is not None:
+        if shot is not None and (active is None or active()):
             self.add(shot, t)
 
     def _playback_for(self, clip: Clip, now: float) -> Playback:

@@ -305,12 +305,16 @@ def make_feeds(
 
     Both keep `history` seconds of frames for shot replays; `on_table_frame` sees every table frame.
     """
-    table_transform = make_transform(
-        args.rotate, args.crop, args.straighten, args.lens_focal, args.tilt, args.lens_centre
-    )
-    controls = CameraControls(args.exposure, args.white_balance, args.gain)
-    table = make_feed("table", args.camera, args, table_transform, history, on_table_frame, controls)
+    table = make_table_feed(args, history, on_table_frame)
     stroke = None
     if args.stroke:
         stroke = make_feed("stroke", args.stroke, args, make_transform(args.stroke_rotate), history=history)
     return table, stroke
+
+
+def make_table_feed(args: argparse.Namespace, history: float, on_frame: FrameWatcher | None = None) -> Feed:
+    transform = make_transform(
+        args.rotate, args.crop, args.straighten, args.lens_focal, args.tilt, args.lens_centre
+    )
+    controls = CameraControls(args.exposure, args.white_balance, args.gain)
+    return make_feed("table", args.camera, args, transform, history, on_frame, controls)

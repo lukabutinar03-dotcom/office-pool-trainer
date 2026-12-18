@@ -70,7 +70,8 @@ function setStream(img, url) {
 function streamUrl(name, view, slot) {
   // The run id makes the browser open a fresh stream after the server restarts. The slot keeps two pictures
   // of the same stream (main and inset, while switching) from sharing one download.
-  return view ? `/stream/${name}/${view}?run=${started}&in=${slot}` : null;
+  const camera = last?.camera ? `&camera=${last.camera}` : "";
+  return view ? `/stream/${name}/${view}?run=${started}&in=${slot}${camera}` : null;
 }
 
 function show(el, name, p) {
@@ -137,10 +138,12 @@ async function layoutLoop() {
   if (layoutRunning) return;
   layoutRunning = true;
   while (mode.view === "virtual") {
+    const camera = last?.camera;
     try {
       const response = await fetch("/api/layout", { cache: "no-store" });
       if (!response.ok) throw new Error(`status ${response.status}`);
-      layout = await response.json();
+      const current = await response.json();
+      if (camera === last?.camera) layout = current;
     } catch {
       layout = null;
     }
@@ -597,6 +600,10 @@ async function poll() {
     started = status.started;
     const before = offline ? null : last;
     offline = false;
+    if (last?.camera !== status.camera) {
+      layout = null;
+      drawLayout();
+    }
     last = status;
     $("#offline").hidden = true;
     render(status);

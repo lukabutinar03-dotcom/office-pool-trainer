@@ -19,6 +19,34 @@ from trails import Trails
 from webapp import create_app, mjpeg_part
 
 
+def test_last_saved_replay_uses_footage_from_the_selected_camera_after_restart(tmp_path):
+    clock = lambda: 10.0  # noqa: E731
+    pool = Feed("table", lambda: None, delay=1, history=10, clock=clock)
+    snooker = Feed("table", lambda: None, delay=1, history=10, clock=clock)
+    pool_picture = np.full((16, 16, 3), 30, dtype=np.uint8)
+    snooker_picture = np.full_like(pool_picture, 100)
+    pool.add_frame(pool_picture)
+    snooker.add_frame(snooker_picture)
+    database = tmp_path / "replays.sqlite3"
+    archive = ReplayArchive(database, (pool,), clock=clock)
+    clip = ClipSettings(before=0.0, after=0.0)
+    pool_shots = ShotReplay(clip=clip, clock=clock, trails=False)
+    snooker_shots = ShotReplay(clip=clip, clock=clock, trails=False)
+    create_app(pool, shots=pool_shots, snooker=(snooker, snooker_shots), clock=clock, archive=archive)
+    try:
+        pool_shots.add(Shot(10.0, 11.0), 11.0)
+        snooker_shots.add(Shot(10.0, 11.0), 11.0)
+    finally:
+        archive.close()
+
+    archive = ReplayArchive(database, (pool,), clock=clock)
+    try:
+        assert archive.load_last(None).frame("table", 0.0) == as_jpeg(pool_picture)
+        assert archive.load_last(None, camera="snooker").frame("table", 0.0) == as_jpeg(snooker_picture)
+    finally:
+        archive.close()
+
+
 def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
     now = 0.0
     clock = lambda: now  # noqa: E731
@@ -313,8 +341,8 @@ def test_post_roll_is_captured_while_an_earlier_replay_is_writing(tmp_path, monk
             release_writer.wait(10)
         save(clip, *args)
 
-    def observe_capture(clip):
-        result = snapshot(clip)
+    def observe_capture(clip, *args):
+        result = snapshot(clip, *args)
         if clip.number == 2:
             captured.set()
         return result

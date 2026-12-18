@@ -889,6 +889,12 @@ class ShotDetector:
         """Whether a shot (or other ball movement) is under way."""
         return self._start is not None
 
+    def reset(self) -> None:
+        """Start motion detection afresh on the next frame and keep the table calibration."""
+        self._tracker.reset()
+        self._start = None
+        self.moving_balls = 0
+
     def update(self, t: float, frame: Frame) -> Shot | None:
         balls, moved = self._tracker.measure(t, frame)
         self.found = balls

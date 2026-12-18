@@ -38,7 +38,9 @@ from options import (  # noqa: E402
     add_shot_options,
     check_camera_options,
     check_shot_options,
+    crop_arg,
     make_feeds,
+    make_table_feed,
     shot_settings,
     table_camera_key,
 )
@@ -66,6 +68,11 @@ KEYS = (
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=f"Keys: {KEYS}")
     add_camera_options(p)
+    p.add_argument("--snooker-camera", help="optional snooker table camera: index, URL, video file or test")
+    p.add_argument("--snooker-crop", type=crop_arg, help="cut the snooker image to x,y,w,h (camera pixels)")
+    p.add_argument(
+        "--snooker-rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the snooker image"
+    )
     p.add_argument(
         "--host",
         default="127.0.0.1",
@@ -93,7 +100,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--game",
         choices=KINDS,
         default=KINDS[0],
-        help=f"the kind of game before the first one is played, for the virtual table (default {KINDS[0]}); "
+        help=f"the kind of game before the first one is played (default {KINDS[0]}); "
         "after that, the game being played or set up, or the last one",
     )
     add_shot_options(p)
@@ -105,6 +112,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = p.parse_args(argv)
     check_camera_options(p, args)
     check_shot_options(p, args)
+    if (
+        args.snooker_camera
+        and args.camera.isdigit()
+        and args.snooker_camera.isdigit()
+        and int(args.camera) == int(args.snooker_camera)
+    ):
+        p.error("--snooker-camera needs a different device from --camera")
     if not 1 <= args.port <= 65535:
         p.error("--port must be 1 to 65535")
     if args.sounds is None:
@@ -168,18 +182,53 @@ def main() -> None:
     args = parse_args()
     setup_logging(args.log_file)
     shot, clip = shot_settings(args)
-    locked = TableLock(shot, Path(args.data) / TABLE_FILE, table_camera_key(args))
-    shots = ShotReplay(ShotDetector(shot, locked), clip, history=args.history, trails=not args.no_trails)
-    recorder = GameRecorder(Path(args.data) / "game-recordings")
+    data = Path(args.data)
 
-    def on_table_frame(timestamp: float, frame: Frame) -> None:
-        recorder.add_frame(timestamp, frame)
-        shots.on_frame(timestamp, frame)
+    def shot_replay(camera_args: argparse.Namespace, lock_file: str) -> ShotReplay:
+        locked = TableLock(shot, data / lock_file, table_camera_key(camera_args))
+        return ShotReplay(ShotDetector(shot, locked), clip, history=args.history, trails=not args.no_trails)
 
-    table, stroke = make_feeds(args, history=args.history, on_table_frame=on_table_frame)
-    store = Store(Path(args.data) / DB_NAME)
+    shots = shot_replay(args, TABLE_FILE)
+    snooker_shots = None
+    snooker = None
+    if args.snooker_camera:
+        snooker_args = argparse.Namespace(**vars(args))
+        snooker_args.camera = args.snooker_camera
+        snooker_args.crop = args.snooker_crop
+        snooker_args.rotate = args.snooker_rotate
+        snooker_args.straighten = None
+        snooker_shots = shot_replay(snooker_args, "snooker-table.json")
+
+    recorder = GameRecorder(data / "game-recordings")
+    store = Store(data / DB_NAME)
     backups = ScoreBackups(store.path)
-    games = Table(store, shots, default_kind=args.game)
+    games = Table(store, shots, default_kind=args.game, snooker_shots=snooker_shots)
+
+    def watch_camera(camera: str, replay: ShotReplay) -> Callable[[float, Frame], None]:
+        was_active = False
+
+        def active() -> bool:
+            return (games.kind() == "snooker") == (camera == "snooker")
+
+        def on_frame(timestamp: float, frame: Frame) -> None:
+            nonlocal was_active
+            recorder.add_frame(timestamp, frame, camera=camera)
+            if snooker_shots is None:
+                replay.on_frame(timestamp, frame)
+                return
+            selected = active()
+            if selected:
+                if not was_active:
+                    replay.detector.reset()
+                replay.on_frame(timestamp, frame, active=active)
+            was_active = selected
+
+        return on_frame
+
+    table, stroke = make_feeds(args, history=args.history, on_table_frame=watch_camera("pool", shots))
+    if snooker_shots is not None:
+        feed = make_table_feed(snooker_args, args.history, watch_camera("snooker", snooker_shots))
+        snooker = (feed, snooker_shots)
     remote = remote_url(args.host, args.port, args.remote_url)
     quality = args.jpeg_quality or 85
     archive = ReplayArchive(
@@ -188,7 +237,7 @@ def main() -> None:
     )  # fmt: skip
     app = create_app(
         table, stroke, fps=args.fps, jpeg_quality=quality, shots=shots, games=games,
-        remote_url=remote, sounds=Path(args.sounds), archive=archive, recorder=recorder,
+        remote_url=remote, sounds=Path(args.sounds), archive=archive, recorder=recorder, snooker=snooker,
     )  # fmt: skip
     shown_host = "localhost" if args.host in ("127.0.0.1", ANY_HOST) else args.host
     log.info("Screen at http://%s:%d/screen   Keys: %s", shown_host, args.port, KEYS)
