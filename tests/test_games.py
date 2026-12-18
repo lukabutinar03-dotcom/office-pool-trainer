@@ -581,6 +581,45 @@ def test_wpa_replay_candidates_follow_shots_instead_of_confirmation_times(store,
     assert rack_score(table)["rack"]["candidates"] == [second.key]
 
 
+def test_players_can_be_added_from_the_free_table(table):
+    assert table.view()["players"] == []
+    version = table.version
+
+    ana, bor = add_players(table, "Ana", "Bor")
+    view = table.view()
+    assert view["state"] == "idle"
+    assert view["version"] == version + 2
+    assert {player["id"] for player in view["players"]} == {ana, bor}
+    assert not send(table, "add_player", name="ana")["ok"]
+
+
+@pytest.mark.parametrize("entrants", [2, 3, 5, 16])
+def test_start_tournament_draws_and_opens_first_match_once(table, store, clock, entrants):
+    players = add_players(table, *(f"Player {index}" for index in range(entrants)))
+    args = {"kind": "8-ball", "rulebook": WPA_EDITION, "players": players}
+    version = table.version
+    ok(send(table, "start_tournament", version=version, command_id="start-draw", **args))
+    view = table.view()
+    game = view["game"]
+    opening, *remaining = view["tournament"]["rounds"][0]
+    assert view["state"] == "playing"
+    assert view["version"] == version + 1
+    assert opening["game"] == game["id"]
+    assert opening["winner"] is None
+    assert [player["id"] for player in game["players"]] == opening["players"]
+    assert game["breaker"] == opening["players"][0]
+    assert game["rulebook"] == WPA_EDITION
+    assert all(match["game"] is None for match in remaining)
+    drawn_players = {player for match in [opening, *remaining] for player in match["players"] if player}
+    assert drawn_players == set(players)
+
+    ok(send(table, "start_tournament", version=version, command_id="start-draw", **args))
+    assert send(table, "start_tournament", version=version, **args)["conflict"]
+    assert table.version == version + 1
+    assert Table(store, clock=clock).view()["tournament"] == view["tournament"]
+    assert not send(table, "add_player", name="Cene")["ok"]
+
+
 def test_wpa_tournament_advances_only_when_the_rack_result_is_saved(table):
     ok(send(table, "new_game"))
     players = add_players(table, "Ana", "Bor")
