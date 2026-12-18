@@ -45,6 +45,13 @@ function load(file, document, globals = {}) {
   run('goOffline()');
   assert.equal(qr.src, '/qr.svg');
   assert.equal(camera.src, undefined);
+  run(`
+    const pocketStatus = { shots: { replay: {
+      shot: 2, pocket_events: [{ kind: "pot" }, { kind: "scratch" }],
+    } } };
+  `);
+  assert.match(run('feedPanel({ connected: true }, pocketStatus, "table").caption'), /Likely pot · Likely scratch$/);
+  assert.doesNotMatch(run('feedPanel({ connected: true }, pocketStatus, "stroke").caption'), /Likely/);
 }
 
 {

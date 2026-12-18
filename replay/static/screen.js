@@ -49,7 +49,14 @@ function feedPanel(feed, status, name) {
     return { view: "replay", caption: `${prefix}LIVE - replay starts in ${remaining} s`, color: "live" };
   }
   if (replay) {
-    return { view: "shot", caption: `${prefix}REPLAY  shot ${replay.shot}`, color: "replay" };
+    const pockets = name === "table" ? replay.pocket_events || [] : [];
+    const pots = pockets.filter((event) => event.kind === "pot").length;
+    const detail = [
+      pots ? `Likely ${pots === 1 ? "pot" : `${pots} pots`}` : "",
+      pockets.some((event) => event.kind === "scratch") ? "Likely scratch" : "",
+      pockets.some((event) => event.kind === "unknown") ? "Possible pocketed ball" : "",
+    ].filter(Boolean);
+    return { view: "shot", caption: [`${prefix}REPLAY  shot ${replay.shot}`, ...detail].join(" · "), color: "replay" };
   }
   return { view: "live", caption: `${prefix}LIVE`, color: "live" };
 }

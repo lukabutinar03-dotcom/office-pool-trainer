@@ -24,6 +24,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Show likely pots and scratches during automatic replays when a tracked ball reaches a calibrated
+  pocket and stays out of sight (#122).
 - Default new games and tournament draws to recording the winner at the end, with automatic shot replays
   and optional manual scoring (#160).
 - Save and verify daily score backups, with an optional copy off the table PC (#154).

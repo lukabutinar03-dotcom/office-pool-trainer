@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from history import FrameHistory
@@ -74,6 +76,25 @@ def test_shot_plays_once_at_normal_speed_then_returns_to_live():
     assert shots.frame_time(18.9) == pytest.approx(13.4)
     assert shots.status(19.0)["replay"] is None
     assert shots.frame_time(19.0) is None
+
+
+def test_pocket_result_appears_only_after_that_moment_in_the_buffered_replay():
+    replays = ShotReplay(history=5, trails=False)
+    replays._pocket_table = SimpleNamespace(size=(500, 300), pockets=[(400, 200, 12)])
+    for frame in range(38):
+        t = frame / 30
+        x = 340 + 7 * max(0, frame - 1)
+        if frame <= 9:
+            found = Balls(np.array([[x, 200.0]]), 10, np.array([0.9]), picture_width=500)
+        else:
+            found = Balls(np.zeros((0, 2)), 0, picture_width=500)
+        replays._tracks.add(t, found)
+        replays._pocket_views.push(t, frozenset())
+    clip = replays.add(Shot(0.07, 0.4), now=1.25)
+    (event,) = clip.pocket_events
+    before_drop = 1.25 + event.time - clip.start - 0.05
+    assert replays.status(before_drop)["replay"]["pocket_events"] == []
+    assert replays.status(before_drop + 0.1)["replay"]["pocket_events"] == [{"kind": "scratch", "pocket": 0}]
 
 
 def test_a_shot_found_during_a_replay_does_not_cut_it_off():
