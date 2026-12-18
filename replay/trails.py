@@ -5,11 +5,10 @@ frame into tracks, one per ball. Each track expects its ball where it would be h
 rolling, and takes a ball found within `MAX_JUMP` ball widths of there, plus as far as it would have rolled
 while it was not seen (it may have bounced off a cushion). A track seen only once does not know its ball's
 speed yet, so it takes a ball as far away as the fastest ball rolls (a break), or the ball would start a new
-track on every frame while it is fast. Where several balls could go with several tracks, the nearest go
-together first, a ball of another colour counting as `COLOUR` ball widths further away per unit of whiteness:
-so at a collision the cue ball stays the cue ball, even when it stops on the object ball's spot. A ball hidden
-for longer than `LOST` seconds starts a new track when it shows again. Positions older than `keep` seconds are
-dropped, like the camera pictures (None keeps them all).
+track on every frame while it is fast. Competing matches are scored together, using predicted position,
+whiteness and visible pigment. A track can wait for a better sighting instead of claiming an expensive match.
+A ball hidden for longer than `LOST` seconds starts a new track when it shows again. Positions older than
+`keep` seconds are dropped, like the camera pictures (None keeps them all).
 
 A ball rolling fast is blurred into a streak, which is not found as a ball; without the streaks its trail
 stopped where it was last found while it was fast, and caught up only where it slowed down (#40). A streak
@@ -41,11 +40,14 @@ from math import hypot
 import cv2
 import numpy as np
 from frames import Frame
+from scipy.optimize import linear_sum_assignment
 from shots import MAX_JUMP, Balls
 
 FASTEST = 175.0  # ball widths a second (10 m/s, a hard break): no ball rolls faster
 LOST = 0.5  # seconds a ball may be hidden and still go on with its track
 COLOUR = 10.0  # ball widths that a whiteness difference of 1 counts as, when pairing balls with tracks
+PIGMENT_COST = 2.5  # distance penalty for BGR hue differences
+UNSEEN_COST = 7.0  # prefer a missing observation to a match with this cost
 STREAK = 0.5  # ball widths a streak counts as further away than a ball, when pairing them with tracks
 ALONG = 1.0  # ball widths a ball lost may be from the line of a streak that goes on with its track
 HIT = 0.1  # seconds a ball may have been lost for its track to go on with a streak on its line
@@ -80,19 +82,24 @@ class Track:
     number: int = 0  # never used again for another track of the same `Trails`
     cue_since: float | None = None  # when this track earned the cue label
     known_other: bool = False  # seen alongside the confirmed cue ball
+    pigment: np.ndarray | None = None  # running estimate from recent clear sightings
 
     @property
     def whiteness(self) -> float:
         """How white its ball is, 0 when it was only ever a streak."""
         return self.white / self.seen if self.seen else 0.0
 
-    def add(self, t: float, point: tuple[float, float], white: float | None) -> None:
+    def add(
+        self, t: float, point: tuple[float, float], white: float | None, pigment: np.ndarray | None = None
+    ) -> None:
         self.times.append(t)
         self.points.append(point)
         self.whites.append(white)
         if white is not None:
             self.white += white
             self.seen += 1
+        if pigment is not None:
+            self.pigment = pigment if self.pigment is None else 0.75 * self.pigment + 0.25 * pigment
 
     def trim(self, oldest: float) -> None:
         """Forget the positions from before `oldest`."""
@@ -205,7 +212,12 @@ class Trails:
             whites: list[float | None] = [float(w) for w in balls.whiteness] + [None] * len(balls.streaks)
             colours = np.concatenate((balls.whiteness, np.zeros(len(balls.streaks))))
             extra = np.where(np.arange(len(points)) < n, 0.0, STREAK)
-            pairs = []
+            pigments = np.full((len(points), 3), np.nan)
+            if len(balls.pigments):
+                pigments[:n] = balls.pigments
+                pigments[list(balls.near_occlusion)] = np.nan
+            clear_pigment = np.isfinite(pigments).all(axis=1)
+            active_tracks, match_costs = [], []
             unresolved_cue: set[int] = set()
             for i, track in enumerate(self._tracks):
                 hidden = t - track.times[-1]
@@ -225,6 +237,10 @@ class Trails:
                 colour = weight * np.abs(colours - track.whiteness) if track.seen else np.zeros(len(points))
                 colour[n:] = 0.0  # a streak's colour is partly the cloth's
                 costs = distances / width + colour + extra
+                if track.pigment is not None and not is_cue:
+                    costs[clear_pigment] += PIGMENT_COST * np.linalg.norm(
+                        pigments[clear_pigment] - track.pigment, axis=1
+                    )
                 if is_cue and track.times[-1] != previous:
                     # The predicted position still moves while hidden, but a long gap must not
                     # let the cue jump to an unrelated ball on the other side of the table.
@@ -235,17 +251,24 @@ class Trails:
                         if len(nearly_tied) > 1:
                             unresolved_cue.update(nearly_tied)
                             distances[:n] = np.inf
-                pairs += [(costs[j], i, j) for j in np.flatnonzero(distances <= reach)]
-            pairs.sort()
+                active_tracks.append(i)
+                match_costs.append(np.where(distances <= reach, costs, np.inf))
+            pairs = []
+            if active_tracks:
+                # Dummy columns let any track go unmatched. A cheap local pair can no
+                # longer steal the only plausible observation for a neighbouring track.
+                unmatched = np.full((len(active_tracks), len(active_tracks)), UNSEEN_COST)
+                rows, columns = linear_sum_assignment(np.column_stack((match_costs, unmatched)))
+                pairs = [
+                    (active_tracks[row], j) for row, j in zip(rows, columns, strict=True) if j < len(points)
+                ]
             taken_tracks, taken_balls = set(), set()
             observed = {}
-            for _, i, j in pairs:  # the nearest, of the same colour, balls before streaks
-                if i in taken_tracks or j in taken_balls:
-                    continue
+            for i, j in pairs:
                 taken_tracks.add(i)
                 taken_balls.add(j)
                 track = self._tracks[i]
-                track.add(t, tuple(points[j]), whites[j])
+                track.add(t, tuple(points[j]), whites[j], pigments[j] if clear_pigment[j] else None)
                 if self.track_cue and j < n:
                     observed[j] = track
             # A ball hit hard from where it lay: its first streak, on its way, further than MAX_JUMP.
@@ -275,7 +298,7 @@ class Trails:
                 # another track for it here would let it outbid the cue on the next clear frame.
                 if j not in taken_balls and j not in unresolved_cue:
                     track = Track(number=next(self._numbers))
-                    track.add(t, tuple(points[j]), whites[j])
+                    track.add(t, tuple(points[j]), whites[j], pigments[j] if clear_pigment[j] else None)
                     self._tracks.append(track)
                     if self.track_cue and j < n:
                         observed[j] = track

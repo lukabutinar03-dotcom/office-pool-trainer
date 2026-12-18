@@ -146,6 +146,7 @@ class Balls:
     near_occlusion: frozenset[int] = frozenset()  # ball indices near a large obstruction from a cushion
     in_pocket_zone: frozenset[int] = frozenset()  # indices near a pocket, for shot motion
     diameters: np.ndarray = field(default_factory=lambda: np.zeros(0))  # equal-area widths in the small image
+    pigments: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # BGR hue, NaN if unreliable
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -382,20 +383,35 @@ def triangular_rack_parts(
     ]
 
 
-def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
+def streak(
+    pixels: np.ndarray, area: int, width: float, *, mask: np.ndarray | None = None
+) -> np.ndarray | None:
     """Which way a blob runs (a unit vector), if it is a ball's streak, else None. `pixels` (shape (k, 2), x
     and y) are the blob's, `area` how many there are and `width` a ball's width in this picture."""
     points = pixels.astype(np.float64)
     points -= points.mean(axis=0)
     _, axes = np.linalg.eigh(points.T @ points)
     along, across = axes[:, 1], axes[:, 0]  # eigh sorts them shortest way first
-    length = float(np.ptp(points @ along)) + 1
+    along_positions = points @ along
+    length = float(np.ptp(along_positions)) + 1
     breadth = float(np.ptp(points @ across)) + 1
     if (
         STREAK_ACROSS[0] * width <= breadth <= STREAK_ACROSS[1] * width
         and length <= STREAK_LONGEST * width
         and area >= STREAK_FILL * length * breadth
     ):
+        if mask is not None:
+            # Before splitting a compact blob, distinguish a continuous smear from two
+            # balls touching. Their connection is narrower than either ball.
+            if length < max(1.65 * breadth, 1.3 * width) or area < 0.75 * width**2:
+                return None
+            distance = cv2.distanceTransform(
+                cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT), cv2.DIST_L2, 5
+            )[1:-1, 1:-1]
+            depth = distance[mask > 0]
+            middle = np.abs(along_positions) <= 0.75
+            if not middle.any() or depth[middle].max() < 0.8 * depth.max():
+                return None
         return along
     return None
 
@@ -613,7 +629,18 @@ def find_balls(
         if occlusions:
             arm_mask = cv2.drawContours(np.zeros_like(holes), occlusions, -1, 1, cv2.FILLED)
     balls, others = [], []
+    streaks, directions = [], []
     for bx, by, mask, width, ok, parts, scale in blobs:
+        # A short blur can have two distance-transform peaks from pixel sampling,
+        # so check its shape before accepting the split or calling it round.
+        height, length = sorted(mask.shape)
+        if len(parts) < 3 and usual and 1.5 * height <= length <= 3 * usual * scale:
+            ys, xs = np.nonzero(mask)
+            direction = streak(np.column_stack((xs, ys)), len(xs), usual * scale, mask=mask)
+            if direction is not None:
+                streaks.append((bx + xs.mean(), by + ys.mean()))
+                directions.append(direction)
+                continue
         part_size = usual
         if not parts:
             bh, bw = mask.shape
@@ -681,7 +708,7 @@ def find_balls(
                         balls.append((bx + px, by + py, part))
         if len(balls) == before_recovery and max(mask.shape) <= STREAK_LONGEST * largest * scale:
             others.append((bx, by, mask))  # maybe a ball's streak
-    centres, widths, white = [], [], []
+    centres, widths, white, pigments = [], [], [], []
     for bx, by, mask in balls:
         ys, xs = np.nonzero(mask)
         centres.append((bx + xs.mean(), by + ys.mean()))
@@ -693,12 +720,23 @@ def find_balls(
         # score. It can still seed a tentative track when only part is white.
         neutral = pixels.min(axis=1).mean() / 255
         white.append(max(neutral, (float(surface.mean()) + cue_centre) / 2))
+        # Ignore white patches, highlights and low-chroma shadows. Normalising the remaining
+        # pixels by their channel range makes their hue less dependent on lighting.
+        low = pixels.min(axis=1)
+        chroma = pixels.max(axis=1) - low
+        coloured = (chroma >= 40) & ~surface
+        pigments.append(
+            np.median((pixels[coloured] - low[coloured, None]) / chroma[coloured, None], axis=0)
+            if coloured.sum() >= 0.2 * len(pixels)
+            else (np.nan, np.nan, np.nan)
+        )
     centres = np.array(centres).reshape(-1, 2)
     widths = np.array(widths)
     white = np.array(white)
+    pigments = np.array(pigments).reshape(-1, 3)
     if foreground is not None and len(centres):
         keep = ~along_cue(foreground, centres, widths, smallest)
-        centres, widths, white = centres[keep], widths[keep], white[keep]
+        centres, widths, white, pigments = centres[keep], widths[keep], white[keep], pigments[keep]
     usual = float(np.median(widths)) if len(widths) else 0.0
     near_occlusion = frozenset(
         i
@@ -707,7 +745,6 @@ def find_balls(
             cv2.pointPolygonTest(outline, tuple(centre), True) >= -usual * HAND_NEAR for outline in occlusions
         )
     )
-    streaks, directions = [], []
     for bx, by, mask in others if usual or ball_width else ():
         ys, xs = np.nonzero(mask)
         direction = streak(np.column_stack((xs, ys)), len(xs), usual or ball_width)
@@ -728,6 +765,7 @@ def find_balls(
         near_occlusion=near_occlusion,
         in_pocket_zone=in_pocket_zone,
         diameters=widths,
+        pigments=pigments,
     )
 
 

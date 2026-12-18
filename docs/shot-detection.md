@@ -137,13 +137,16 @@ shown: white for the cue ball, orange for the others (`replay/trails.py`). The b
 linked into one track per ball. Each track expects its ball where it would be if it had kept rolling the way
 it was, and takes a ball found near there: within 2 ball widths, plus as far as it would have rolled while it
 was out of sight, since it may have bounced off a cushion. A ball seen only once may be rolling at any speed,
-so its track looks as far as the fastest ball rolls (10 m/s, a hard break). When several balls are near
-several tracks, the closest pairs go first, and a ball of a different colour counts as further away. So at a
-collision the cue ball keeps its own track even when it stops where the object ball was. A ball hidden for up
-to half a second (under an arm, two balls touching) carries on with its track. One hidden for longer starts a
+so its track looks as far as the fastest ball rolls (10 m/s, a hard break). The tracker chooses the set of
+matches with the lowest combined cost based on position, whiteness, and the hue of visible pigment. This lets
+two balls close together keep separate tracks even if each one's closest candidate is the same detection.
+Tracks can go without a match when the evidence is weak. After half a second out of sight, a ball starts a
 new track. A trail needs three advances in the same general direction as the first, with the ball at
 least one ball width from the start of that run. Slow rolls can accumulate an advance across several
 frames. This filters out single jumps and cycles between nearby detected centres on a stationary ball.
+
+Short, ball-width smears can also contribute to a trail. Their width stays relatively even through the
+middle, while two touching balls typically narrow where they meet.
 
 The live app labels the cue ball when the same track is clearly the whitest ball for three consecutive
 frames. A tentative label can move to another track after three frames of much stronger evidence.

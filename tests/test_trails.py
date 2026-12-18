@@ -350,6 +350,30 @@ def test_a_hidden_ball_is_not_joined_to_another_ball_far_from_its_way():
     assert np.allclose(path.points[:, 1], 200 / PICTURE)
 
 
+def test_competing_tracks_use_both_plausible_sightings():
+    trails = Trails()
+    play(trails, [balls((100, 200, 0.3), (120, 200, 0.3))] * 4)
+    left, right = trails._tracks
+    trails.add(4 / FPS, balls((109, 200, 0.3), (87, 200, 0.3)))
+    assert len(trails._tracks) == 2
+    assert np.array([left.points[-1], right.points[-1]]) * PICTURE == pytest.approx(
+        np.array([[87, 200], [109, 200]])
+    )
+
+
+def test_pigment_distinguishes_two_equally_white_balls():
+    trails = Trails()
+    first = balls((100, 200, 0.3), (120, 200, 0.3))
+    pigments = np.array([[0, 0, 1], [1, 0, 0]])
+    play(trails, [replace(first, pigments=pigments)] * 4)
+    red, blue = trails._tracks
+    crossing = balls((103, 190, 0.3), (117, 210, 0.3))
+    trails.add(4 / FPS, replace(crossing, pigments=pigments[::-1]))
+    assert np.array([red.points[-1], blue.points[-1]]) * PICTURE == pytest.approx(
+        np.array([[117, 210], [103, 190]])
+    )
+
+
 def test_positions_are_kept_only_as_long_as_the_pictures():
     trails = Trails(keep=2.0)
     play(trails, [balls((400, 300, 0.2))] * 150 + [balls((400, 300, 0.8))] * 150)  # 10 s, still

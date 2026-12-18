@@ -3,6 +3,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Keep nearby moving balls on separate replay tracks using position and colour, and retain short motion
+  blurs as single sightings (#52).
 - Suppress false replay trails when a stationary ball's detected centre jumps between nearby spots (#144).
 - Recover individual balls in a tight rack when the foreground merges into a single patch (#52).
 - Keep clustered balls visible when their edges line up like a cue shaft (#52).
