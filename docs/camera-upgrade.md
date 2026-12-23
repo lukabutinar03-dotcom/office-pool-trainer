@@ -62,6 +62,9 @@ Check a still from the supplier if its wide lens has appreciable distortion. [Ed
 
 ## Hardware worth testing at the existing position
 
+The [expanded model comparison](camera-comparison.md) includes additional USB and PoE options, coverage
+stress tests and a processing benchmark using the existing break footage.
+
 The enclosed **ELP ELP-USBGS5MP01-BH120** is the first camera to trial. ELP lists a roughly 125° horizontal
 lens, a 4:3 colour global-shutter sensor, and **2592×1944 at 50 fps** in MJPEG over USB 2.0. If the
 reported horizontal angle describes the full image and the lens is rectilinear, 4:3 implies roughly
