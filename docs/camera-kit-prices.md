@@ -11,7 +11,7 @@ relief, subject to the lamp and camera case. Larger domes need a separately pric
 
 | Bundle | Parts | Equipment estimate |
 | --- | --- | ---: |
-| **Current setup.** | Installed **Accum 180° USB fisheye**, Lindy **42680** USB 2.0 extender, existing Cat6 and lamp mount. Full table at 1080p30 capture mode. The app delivered **26.6 fps** in the [live sample](camera-comparison.md#real-pc-benchmark-and-live-stream). | **€0 incremental**. An equivalent camera, extender and 20 m Cat6 price out at about **€163** before mount and shipping. |
+| **Current setup.** | Installed **Accum 180° USB fisheye**, Lindy **42680** USB 2.0 extender, existing Cat6 and lamp mount. Full table at 1080p30 capture mode. The app delivered **26.6 fps** in the [live sample](camera-comparison.md#real-pc-benchmark-and-live-stream). | **About €40 originally for the camera** (owner estimate). Keeping the setup requires no new purchases. Equivalent new parts are about **€163** before mount and shipping. |
 | **Recommended overhead. Keep the ceiling Cat6.** | Center the **ELP U3GS05B10C-KH120** at about 96 cm. Lindy 43410 **€327.56**, short SuperSpeed cable **€7.09** if needed, mounting allowance **€15–30**. | **€349.65–364.65 plus camera**. **About €510–585** if the exact camera costs **€160–220**, a budgeting assumption. |
 | **Same overhead camera. Pull 20 m of active optical USB.** | KH120, Unibrain USB-A-to-C hybrid **$189 ≈ €176.80**, mounting allowance **€15–30**. Requires a route that fits 20 m with slack. | **€191.80–206.80 plus camera**. **About €352–427** using the same camera allowance, before any optical cable import charges or cable-pull labour. |
 | **Same overhead camera. Pull 15 m of active copper USB.** | KH120, Lindy 43229 **€144.99**, short SuperSpeed cable **€7.09**, mounting allowance **€15–30**. Use only if the measured route with slack fits and the device end gets enough power. | **€167.08–182.08 plus camera**. **About €327–402** using the same camera allowance. |
@@ -26,7 +26,8 @@ With the recommended KH120 and Cat6 kit, the second phone angle brings the equip
 USB extension it needs. Both totals use the same assumed €160–220 for the KH120.
 
 The initial project notes identify the current camera as **Accum**. Windows reports **HD USB Camera**.
-The original order price and exact SKU are unverified. A matching Accum 180° 1080p listing shows **€53.99**.
+The owner recalls paying **about €40** for the camera. The exact SKU is unverified. A matching Accum 180°
+1080p listing shows **€53.99**.
 Add **€99.80** for a Lindy 42680 and **€9.43** for an example 20 m Cat6 cable for a **€163.22** replacement
 parts subtotal. [Current camera tests](camera.md), [Accum price reference](https://www.netzshopping.de/camcorder-fisheye), [Lindy 42680 price](https://www.reichelt.com/de/en/shop/product/usb_2_0_extender_usb-a_cat5e_6_up_to_50_m-378380), [20 m Cat6 price](https://www.reichelt.com/ie/en/shop/product/patch_cable_cat_6_sf_utp_20_m_gray-383963).
 
@@ -61,7 +62,7 @@ to be priced. Use a matching injector where the camera calls for a particular po
 
 | Camera or variant | Camera price | Kit subtotal or missing parts |
 | --- | ---: | --- |
-| **Installed Accum 180° fisheye**, shown as **HD USB Camera** in Windows | €53.99 for a [matching retail listing](https://www.netzshopping.de/camcorder-fisheye) | 1920×1080 at 30 fps with all six pockets. 1280×720 at 60 fps crops the table. Already installed for €0 incremental. [Measured modes](camera.md#which-mode-to-use). |
+| **Installed Accum 180° fisheye**, shown as **HD USB Camera** in Windows | **About €40 originally** (owner estimate). €53.99 for a [matching retail listing](https://www.netzshopping.de/camcorder-fisheye). | 1920×1080 at 30 fps with all six pockets. 1280×720 at 60 fps crops the table. [Measured modes](camera.md#which-mode-to-use). |
 | [ELP U3GS05B10C-KH120 / KH110 / KL170 / KL180](https://www.elpcctv.com/elp-5mp-global-shutter-usb30-camera-mjpeg-60fps-yuy2-60fps-og05b10-no-distortion-lens-86-degree-p-792.html) | Exact enclosed USB 3.0 variants need a quote | Same USB 3.0 routes as the recommended kit. Prefer the KH120 for the centered overhead position. |
 | [ELP BH120](https://domiyang.com/product/elp-5mp-50fps-global-shutter-usb-camera-no-distortion-lens-1080p-60fps-plug-and-play-usb2-0-webcam-for-high-speed-motion-capture/) | $162.80 ≈ €152.29 | USB 2.0 kit above. Price is the H120 selection. |
 | [ELP BL170 / BL180](https://domiyang.com/product/elp-5mp-50fps-global-shutter-og05b10-usb-camera-module-with-mini-case-color-pc-webcam-for-golf-swing-motion/) | $158.40 / $160.60 ≈ €148.18 / €150.23 | USB 2.0 kits above. Prices are the L170 and L180 selections. |
