@@ -218,14 +218,16 @@ class ShotReplay:
             if clip.starting_balls is None:
                 clip = replace(clip, starting_balls=self._starting_ball_count(clip, shot.start))
             if self._pocket_table is not None and self._pocket_views:
-                width, _ = self._pocket_table.size
-                pockets = [(x / width, y / width, r / width) for x, y, r in self._pocket_table.pockets]
-                views = self._pocket_views.between(shot.start - 1, now)
-                end = min(clip.end, shot.end + self.clip_settings.after)
-                events = self._tracks.pocket_events(pockets, views, shot.start, end)
-                clip = replace(
-                    clip, pocket_events=tuple(event for event in events if event.time >= clip.start)
-                )
+                try:
+                    width, _ = self._pocket_table.size
+                    pockets = [(x / width, y / width, r / width) for x, y, r in self._pocket_table.pockets]
+                    views = self._pocket_views.between(shot.start - 1, now)
+                    events = self._tracks.pocket_events(pockets, views, shot.start, clip.end)
+                    clip = replace(
+                        clip, pocket_events=tuple(event for event in events if event.time >= clip.start)
+                    )
+                except Exception:
+                    log.exception("shot %d: pocket observations failed", clip.number)
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
             if playing is None:

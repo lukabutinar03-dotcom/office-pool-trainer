@@ -63,9 +63,22 @@ def test_camera_gap_cannot_confirm_a_disappearance():
     assert observe([approach()], views) == ()
 
 
-def test_a_ball_that_rolls_back_out_on_a_new_track_did_not_drop():
-    returned = track(2, 0.85, [(0.59, (0.79, 0.4)), (0.9, (0.73, 0.4))], rolled=0.6)
+@pytest.mark.parametrize("earlier", [[], [(0.26, (0.77, 0.4))]])
+def test_a_ball_that_rolls_back_out_did_not_drop_even_if_it_rejoins_an_older_track(earlier):
+    returned = track(2, 0.85, [*earlier, (0.59, (0.79, 0.4)), (0.9, (0.73, 0.4))], rolled=0.6)
     assert observe([approach(), returned], frames()) == ()
+
+
+def test_a_ball_already_visible_near_the_pocket_does_not_count_as_a_return():
+    nearby = track(2, 0.15, [(i / 30, (0.82, 0.42)) for i in range(31)], rolled=0.5)
+    (event,) = observe([approach(), nearby], frames())
+    assert event.kind == "scratch"
+
+
+def test_movement_before_the_shot_does_not_hide_its_first_roll():
+    earlier = track(2, 0.2, [(-0.2, (0.20, 0.25)), (0.9, (0.24, 0.25))], rolled=-0.15)
+    (event,) = observe([earlier, approach()], frames())
+    assert event.kind == "scratch"
 
 
 def test_disappearing_over_a_rail_away_from_a_pocket_is_not_a_pot():

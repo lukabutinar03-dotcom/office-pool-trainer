@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -25,11 +26,11 @@ class PocketEvent:
 
 def _starting_cue(paths: list[Path], start: float) -> int | None:
     """The first clear roll belongs to the cue when it leads the other balls and looks white."""
-    moving = sorted(paths, key=lambda path: path.rolled)
+    moving = sorted((path for path in paths if path.rolled >= start - APPROACH), key=lambda path: path.rolled)
     if not moving:
         return None
     first = moving[0]
-    if first.whiteness < 0.55 or not start - APPROACH <= first.rolled <= start + 0.2 or first.start > start:
+    if first.whiteness < 0.55 or first.rolled > start + 0.2 or first.start > start:
         return None
     if len(moving) > 1 and moving[1].rolled - first.rolled < 0.07:
         return None
@@ -52,6 +53,18 @@ def _pocket_stays_visible(views: PocketViews, pocket: int, start: float, end: fl
             return next_frame
         previous = t
     return None
+
+
+def _reappears_near(
+    track: Track, centre: np.ndarray, radius: float, last: float, first_missing: float
+) -> bool:
+    """A returning ball can start a track or be matched to an older track."""
+    i = bisect_right(track.times, last)
+    if i == len(track.times) or track.times[i] > last + ABSENT:
+        return False
+    if i and track.times[i - 1] == last and track.times[i] <= first_missing:
+        return False  # this ball was still visible as the other disappeared
+    return bool(np.linalg.norm(np.asarray(track.points[i]) - centre) <= radius)
 
 
 def detect_pockets(
@@ -92,11 +105,10 @@ def detect_pockets(
         if np.count_nonzero(np.diff(gaps) < -0.08 * width) < 2:
             continue
         first_missing = _pocket_stays_visible(views, pocket, last, last + ABSENT)
-        if first_missing is None or first_missing > end:
+        if first_missing is None or first_missing >= end:
             continue
         if any(
-            last < other.times[0] <= last + ABSENT
-            and np.linalg.norm(np.asarray(other.points[0]) - centres[pocket]) <= radii[pocket] + width
+            _reappears_near(other, centres[pocket], radii[pocket] + width, last, first_missing)
             for other in tracks
             if other is not track
         ):

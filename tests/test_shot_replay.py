@@ -97,6 +97,26 @@ def test_pocket_result_appears_only_after_that_moment_in_the_buffered_replay():
     assert replays.status(before_drop + 0.1)["replay"]["pocket_events"] == [{"kind": "scratch", "pocket": 0}]
 
 
+def test_pocket_analysis_failure_still_plays_the_shot_and_notifies_listeners(monkeypatch):
+    replays = ShotReplay()
+    replays._pocket_table = SimpleNamespace(size=(500, 300), pockets=[(400, 200, 12)])
+    replays._pocket_views.push(3.5, frozenset())
+    shots, clips = [], []
+    replays.add_listener(lambda shot, now: shots.append(shot))
+    replays.add_clip_listener(lambda clip, now: clips.append(clip))
+
+    def broken(*args):
+        raise RuntimeError("pocket analysis failed")
+
+    monkeypatch.setattr(replays._tracks, "pocket_events", broken)
+    shot = Shot(0.0, 2.0)
+    clip = replays.add(shot, now=3.5)
+    assert shots == [shot]
+    assert clips == [clip]
+    assert replays.status(3.5)["replay"]["shot"] == clip.number
+    assert clip.pocket_events == ()
+
+
 def test_a_shot_found_during_a_replay_does_not_cut_it_off():
     clock = Clock()
     shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=6.0), clock=clock)
