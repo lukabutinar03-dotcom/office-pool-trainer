@@ -282,7 +282,12 @@ class Trails:
                     speed = FASTEST * width
                 reach = width * MAX_JUMP + speed * hidden
                 distances = np.linalg.norm(points - expected, axis=1)
-                straight_cost = distances / width
+                distance_scale = width
+                if len(track.times) == 1 and track.times[-1] == previous:
+                    # With only one sighting there is no velocity to extrapolate. At low FPS,
+                    # a legal first step can otherwise cost more than leaving the track unmatched.
+                    distance_scale = max(width, speed * hidden / (UNSEEN_COST - 1))
+                straight_cost = distances / distance_scale
                 if (
                     len(track.times) >= 3
                     and track.times[-1] != previous

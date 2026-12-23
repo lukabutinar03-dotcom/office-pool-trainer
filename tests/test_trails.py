@@ -435,6 +435,14 @@ def test_a_fast_ball_gets_its_trail_from_the_first_frame():
     assert path.cue and len(path.points) == 8
 
 
+def test_a_fast_first_step_at_fifteen_fps_keeps_the_original_track():
+    trails = Trails()
+    for frame, x in enumerate((50, 170, 290, 410)):
+        trails.add(frame / 15, balls((x, 200, 0.85)))
+    (path,) = trails.paths(0, 0.2)
+    assert path.points[:, 0] * PICTURE == pytest.approx([50, 170, 290, 410])
+
+
 def test_without_a_limit_on_the_pictures_all_positions_are_kept():
     trails = Trails(keep=None)
     play(trails, [balls((400, 300, 0.2))] * 300)  # 10 s
