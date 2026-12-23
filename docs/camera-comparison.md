@@ -49,6 +49,32 @@ the closest edge. The wide BH120 had just **1.5% nominal clearance**. Before sel
 a full-frame sample with the exact lens, codec, and sensor mode. The wide BH120 calculation assumes a
 centered vertical crop. The manufacturer does not document how that mode reads the sensor.
 
+## Centered lamp position at 96 cm
+
+Moving the lens to the middle of the table at approximately **96 cm** reduces the required vertical
+field of view from **92° to 82°**, despite lowering it 4 cm. The horizontal requirement rises slightly
+from **113° to 114°** because the same table width is closer. The centered calculation assumes the
+optical axis is straight down over the center of the padded footprint. The same 162-case tolerance grid
+applies around each mount, so centered height varies from 94 to 98 cm in the test.
+
+| Camera and mode | Current position, 100 cm | Centered position, 96 cm |
+| --- | ---: | ---: |
+| ELP BH120, full-height 50 fps | 162/162 | 162/162 |
+| ELP BH120, modeled wide crop at 60 fps | 33/162 | 162/162 |
+| ELP KH120, full-height USB 3.0 at 60 fps | 162/162 | 162/162 |
+| ELP KH110, narrower USB 3.0 lens at 60 fps | 72/162 | 24/162 |
+| ELP H120, 1440p60 | 27/162 | 162/162 |
+| ELP IMX678 L32, 4K60 | 156/162 | 162/162 |
+| Reolink FE-P, circular 25 fps | 162/162 | 162/162 |
+| Reolink RLC-811A, 4K25 | 0/162 | 0/162 |
+
+The centered position is most useful for **16:9** modes. The BH120's modeled 60 fps crop has **9.2%**
+nominal clearance there, up from **1.5%**. It still has only **1.1%** clearance in the worst tested case,
+so verify the real sensor crop and all six pockets with an uncropped frame. The 4:3 50 fps mode remains
+the easiest first trial for the BH120. The narrower KH110 loses margin in the centered position because
+horizontal framing is already tight. Recapture the empty-table calibration if the current or a new
+camera moves. [Calibration procedure](deployment.md#what-is-where-on-the-pc).
+
 ## Additional hardware and what to verify
 
 | Candidate | Specs that affect this setup | Fit and integration |

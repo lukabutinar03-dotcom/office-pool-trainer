@@ -1,9 +1,9 @@
 # Camera upgrade investigation
 
-**Keep the overhead camera at its existing lamp position, 100 ± 2 cm above the cloth.** The first upgrade
-to trial is a wide global-shutter camera in a full-height 4:3 mode at 50 fps. The strongest candidate
-on paper uses USB 2.0 MJPEG, so it may work over the existing extender. Add a low second view if
-the goal is stroke feedback.
+**Use the centered lamp position at about 96 cm if the lens can point straight down there.** The existing
+100 ± 2 cm position also works in the model with the wide 4:3 camera. Trial its full-height mode at
+50 fps and check the wide 60 fps mode from the centered position. The shortlisted camera uses USB 2.0
+MJPEG, so it may work over the existing extender. Add a low second view if the goal is stroke feedback.
 
 ## What the office setup is delivering
 
@@ -49,6 +49,7 @@ of each set of bounds. The allowance around the cloth adds 5% of its measured wi
 At the reported 100 cm height, the centred angles imply a padded footprint of roughly **2.97 × 1.67 m**.
 That footprint comes from the fitted camera geometry. Measure the physical rails and pocket margins to
 verify it. For the existing taped lamp position, use **113° horizontal × 92° vertical** as the fit target.
+For the [centered 96 cm position](camera-comparison.md#centered-lamp-position-at-96-cm), use **114° × 82°**.
 Check where the new camera's lens sits relative to the old one. A different housing can shift the lens
 even with the same mounting surface. All six pockets and the outer rails should remain visible.
 
