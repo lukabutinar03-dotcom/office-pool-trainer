@@ -1,10 +1,9 @@
 # Camera upgrade investigation
 
-**Improve the overhead feed first for ball tracking. Add a low second view if the main goal is stroke feedback.**
-The strongest single-camera upgrade to trial is a wide USB 3.0 camera that can deliver the whole table at
-50–60 fps with a short, fixed exposure. The existing ceiling run favors PoE if a new USB 3.0 route is
-impractical. The current lens is **100 ± 2 cm above the cloth**. At that height, the actual view
-in the selected video mode decides whether a replacement will fit.
+**Keep the overhead camera at its existing lamp position, 100 ± 2 cm above the cloth.** The first upgrade
+to trial is a wide global-shutter camera in a full-height 4:3 mode at 50 fps. The strongest candidate
+on paper uses USB 2.0 MJPEG, so it may work over the existing extender. Add a low second view if
+the goal is stroke feedback.
 
 ## What the office setup is delivering
 
@@ -49,9 +48,9 @@ of each set of bounds. The allowance around the cloth adds 5% of its measured wi
 
 At the reported 100 cm height, the centred angles imply a padded footprint of roughly **2.97 × 1.67 m**.
 That footprint comes from the fitted camera geometry. Measure the physical rails and pocket margins to
-verify it. The mounting heights below assume a centred replacement and have a few centimetres of
-uncertainty from the current height alone. A fixed mount directly over the playing surface reduces the
-vertical angle needed and keeps the calibration stable when the lamp moves.
+verify it. For the existing taped lamp position, use **113° horizontal × 92° vertical** as the fit target.
+Check where the new camera's lens sits relative to the old one. A different housing can shift the lens
+even with the same mounting surface. All six pockets and the outer rails should remain visible.
 
 Measure the outside rail-to-rail footprint with pocket clearance, and the distance from the lens to the
 cloth at the proposed mount. For a centred rectilinear lens, required horizontal FOV is
@@ -61,17 +60,27 @@ including framing margin needs **109° × 76° at 1.00 m**, or **90° × 58° at
 52° vertical. In this example it needs about **1.60 m**. Buy for both axes at the actual video mode.
 Check a still from the supplier if its wide lens has appreciable distortion. [Edmund Optics on field of view and working distance](https://www.edmundoptics.com/knowledge-center/application-notes/imaging/6-fundamental-parameters-of-an-imaging-system/).
 
-## Hardware worth testing
+## Hardware worth testing at the existing position
+
+The enclosed **ELP ELP-USBGS5MP01-BH120** is the first camera to trial. ELP lists a roughly 125° horizontal
+lens, a 4:3 colour global-shutter sensor, and **2592×1944 at 50 fps** in MJPEG over USB 2.0. If the
+reported horizontal angle describes the full image and the lens is rectilinear, 4:3 implies roughly
+**110° vertical**. ELP does not publish that vertical figure. Verify corner sharpness and all six pockets
+with a full frame at the existing position, then verify delivery over the actual extender. Start at
+full-height 50 fps. The wider 60 fps modes can sacrifice vertical coverage. The 41 mm square case is
+worth checking against the available surface on the light. [ELP mini-case specifications](https://www.elpcctv.com/elp-5mp-50fps-1080p-60fps-global-shutter-usb-camera-with-125-degree-no-distortion-lens-mini-case-p-532.html).
 
 | Option | Useful role and buying condition |
 | --- | --- |
 | **Borrow a phone and tripod** | Cheapest second angle for stroke coaching. Put it diagonally off a short rail, around cue/hand height, far enough back to see the cue tip, bridge hand and elbow. Compare several positions with shots from both sides. A wired camera makes more sense once the view earns a permanent place. |
 | **Logitech Brio 4K** | A straightforward wired stroke camera at 1080p60. It also offers 4K30. Logitech quotes 90° diagonal and 82.1° horizontal at its widest setting. Its EU page showed roughly €110 on promotion against a €170 list price. It would need a centred overhead mount around **1.71 m above the cloth** for the estimated padded bounds. [Specifications](https://support.logi.com/hc/en-ca/articles/31952740030999-Specification-BRIO-4K), [EU pricing](https://www.logitech.com/en-eu/shop/p/brio-4k.960-001718). |
-| **ELP ELP-USB4KCAM30H-H120** | The first low-mount USB 3.0 overhead candidate. ELP lists roughly **124° horizontal**, adjustable exposure and white balance, and 4K60 or 1440p60 over MJPEG/H.264. Its own table lists **4K15 in YUY2**. Ask for the **vertical FOV** in the selected mode. Aim for roughly **80°** with a centred mount or **92°** at the current optical axis, and get a sample or return window. Verify sharpness at the table distance and coverage at 1440p60 and 4K60 separately, including all six pockets. Aim to run 1440p60 first if it covers the same area, then test 4K30/60 offline. [ELP mode table](https://www.elpcctv.com/4k-usb30-hdmi-camera-module-with-120-degree-no-distortion-lens-p-414.html). |
+| **ELP ELP-USB4KCAM30H-H120** | USB 3.0 overhead alternative if the format and the view fit. ELP lists roughly **124° horizontal**, adjustable exposure and white balance, and 4K60 or 1440p60 over MJPEG/H.264. Its own table lists **4K15 in YUY2**. Ask for the **vertical FOV** in the selected mode. At 16:9, a rectilinear 124° horizontal view implies only about **93° vertical**, very close to the estimated 92° needed at the taped position. Get a full-frame sample or a return window. Verify sharpness at the table distance and coverage at 1440p60 and 4K60 separately, including all six pockets. Aim to run 1440p60 first if it covers the same area, then test 4K30/60 offline. [ELP mode table](https://www.elpcctv.com/4k-usb30-hdmi-camera-module-with-120-degree-no-distortion-lens-p-414.html). |
+| **ELP ELP-USBGS5MP01-BL170 / BL180** | Enclosed global-shutter fisheye alternatives if the BH120 misses rails or pockets. ELP lists approximately **155°** and **200° horizontal** respectively, with **2592×1944 at 50 fps** using MJPEG over USB 2.0. Start with the narrower lens that passes the coverage test and recalibrate for the new fisheye. [ELP fisheye mini-case options](https://www.elpcctv.com/5mp-fisheye-global-shutter-usb-webcam-2592x1944-50fps-2592x1440-60fps-high-speed-camera-for-golf-p-534.html). |
+| **ELP ELP-USB4KCAM30H-L185** | Wider USB 3.0 fisheye option if a new cable run is available. ELP lists approximately **190° horizontal** and **1440p60 or 4K60** using MJPEG. Check the actual vertical view, lock exposure and recalibrate. [ELP USB 3.0 fisheye specifications](https://www.elpcctv.com/4k-usb30-hdmi-camera-module-with-fisheye-190-degree-lens-p-416.html). |
 | **ELP ELP-USB4KHDR01-L170** | Low-mount detail upgrade with a possible way to keep the USB 2.0 route. ELP lists 170° horizontal and 4K30 MJPEG over USB 2.0. Trial it over the actual extender. It keeps the fisheye calibration work and the 30 fps time sampling. Choose it only if the priority is sharper replay at a constrained mount. [ELP specifications](https://www.elpcctv.com/elp-4k-38402160-30fps-usb-camera-module-with-fisheye-lens-wide-angle-170-degree-p-175.html). |
-| **Arducam B0495** | Colour global-shutter USB 3.0 option for a higher mount or a cue-impact close-up. The mode table gives **1920×1200 at 50 fps**, or 80 fps at 960×600. Stock lens is **82° × 66°**, requiring a centred overhead mount around **1.71 m above the cloth** for the estimated padded bounds. The M12 lens can be changed, but wider optics may give away the corner detail that prompted the upgrade. [Arducam datasheet](https://cdn.arducam.com/downloads/datasheet/B0495_AR0234_Global_Shutter_USB3.0_Camera_Module_Datasheet.pdf#page=3). |
-| **Reolink RLC-811A PoE** | Inexpensive proof-of-concept if the camera can be raised and the goal is sharp, reliable replay. Its widest setting is **105° × 55°** and its main stream is **4K25** with RTSP. The vertical limit calls for a centred mount around **1.61 m above the cloth**. Verify near focus, fast exposure control and recovery after a network interruption before committing. Manufacturer EU listings showed roughly €104–130, before mount and PoE power. [Specifications](https://reolink.com/us/product/rlc-811a/), [EU pricing](https://reolink.com/es/product/rlc-811a/?attribute_pa_version=1-pack-black). |
-| **Axis M4328-P / Q3538-LVE PoE** | Two distinct wired trials. The **M4328-P** fits a low-position fisheye trial with a 2992×2992 overview and up to 25/30 fps depending on mode and region. Its stereographic lens needs matching dewarping or calibration. The **Q3538-LVE** is the higher-mount candidate at up to **103° × 56.4°**, requiring a centred mount around **1.56 m above the cloth**. Axis specifies 4K50/60 with wide dynamic range disabled, or 25/30 fps with it enabled. Confirm focus distance before buying. [M4328-P datasheet](https://www.axis.com/dam/public/8f/26/9e/datasheet-axis-m4328-p-panoramic-camera-en-US-424450.pdf), [Q3538-LVE datasheet](https://www.axis.com/dam/public/a1/bf/83/datasheet-axis-q3538-lve-dome-camera-en-US-506834.pdf). |
+| **Arducam B0495** | Colour global-shutter USB 3.0 option for a cue-impact close-up. The mode table gives **1920×1200 at 50 fps**, or 80 fps at 960×600. Stock lens is **82° × 66°**, requiring a centred overhead mount around **1.71 m above the cloth** for the estimated padded bounds. The M12 lens can be changed, but wider optics may give away the corner detail that prompted the upgrade. [Arducam datasheet](https://cdn.arducam.com/downloads/datasheet/B0495_AR0234_Global_Shutter_USB3.0_Camera_Module_Datasheet.pdf#page=3). |
+| **Reolink RLC-811A PoE** | Comparison for an independent higher mount. Its widest setting is **105° × 55°** and its main stream is **4K25** with RTSP. The vertical limit calls for a centred mount around **1.61 m above the cloth**. Verify near focus, fast exposure control and recovery after a network interruption before committing. Manufacturer EU listings showed roughly €104–130, before mount and PoE power. [Specifications](https://reolink.com/us/product/rlc-811a/), [EU pricing](https://reolink.com/es/product/rlc-811a/?attribute_pa_version=1-pack-black). |
+| **Axis M4328-P / Q3538-LVE PoE** | Two distinct wired trials. The **M4328-P** fits a low-position fisheye trial with a **182° × 182°** lens, a 2992×2992 overview and up to 25/30 fps depending on mode and region. Its stereographic lens needs matching dewarping or calibration. The **Q3538-LVE** is the higher-mount candidate at up to **103° × 56.4°**, requiring a centred mount around **1.56 m above the cloth**. Axis specifies 4K50/60 with wide dynamic range disabled, or 25/30 fps with it enabled. Confirm focus distance before buying. [M4328-P datasheet](https://www.axis.com/dam/public/8f/26/9e/datasheet-axis-m4328-p-panoramic-camera-en-US-424450.pdf), [Q3538-LVE datasheet](https://www.axis.com/dam/public/a1/bf/83/datasheet-axis-q3538-lve-dome-camera-en-US-506834.pdf). |
 | **Basler ace 2 a2A2448-75ucBAS** | Industrial option if reliable short exposures and hard-shot tracking justify a camera integration project. Colour global shutter, 2448×2048 at roughly 72–75 fps. Basler lists it at **€649 net** before a suitable lens, USB 3.0 cabling and a pylon/GenICam adapter in the app. [Basler specifications](https://docs.baslerweb.com/a2a2448-75ucbas), [list price](https://www.baslerweb.com/en/shop/a2a2448-75ucbas/). |
 
 The [installed Lindy 42680 extender](https://int.lindy.com/usb-c4/usb-extension-c222/50m-cat-6-usb-2-0-extender-p10990)
@@ -122,15 +131,15 @@ handling. [Feed timestamps](../replay/feed.py), [replay history](../replay/shot_
 ## Trial and decision
 
 1. **Measure and establish the baseline.** Measure both tables if the hardware will be moved between them.
-   Confirm the available height for a replacement mount and record a short marked session using the
-   current camera under the normal lamp.
+   Record a short marked session with the existing camera and normal lighting at the taped lamp position.
    Repeat with daylight controlled and exposure and white balance locked. Use stable illumination, camera
    logs, a repeatable camera position and a fresh empty-table calibration for each camera setup.
-2. **Trial one primary candidate.** Test the ELP on a short USB 3.0 connection if the low mount and the
-   faster camera are priorities. Confirm the actual pixel format, sensor coverage and unique frame rate.
-   The Windows capture code requests width, height and fps but has no explicit pixel-format selection,
-   so check both Media Foundation and DirectShow if negotiation falls back. If Ethernet is the installation
-   constraint, perform the same test on one PoE candidate and set exposure in the camera itself.
+2. **Trial one primary candidate.** Test the BH120 in 2592×1944 at 50 fps on a short direct USB connection,
+   then over the installed extender at the same lens position. If the workload is too high, check whether
+   2048×1536 at 50 fps preserves the same view. Confirm the actual pixel format, coverage and unique
+   frame rate. The Windows capture code requests width, height and fps but has no explicit pixel-format
+   selection, so check both Media Foundation and DirectShow if negotiation falls back. For an Ethernet
+   trial at the taped height, use the panoramic option and set exposure in the camera itself.
 3. **Compare like for like.** Record 20–30 marked shots per setup, including breaks, slow rolls, balls
    against each rail, all six pockets, stripes, similar snooker colours where applicable, bent-over players,
    ball-in-hand and racking. With the new camera, compare the default 520-pixel detector input against a
