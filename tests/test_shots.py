@@ -149,6 +149,22 @@ def test_a_ball_blurred_into_a_streak_is_a_streak_not_a_ball():
     assert direction == pytest.approx([0.8, 0.6], abs=0.05)
 
 
+def test_short_motion_blur_is_distinct_from_two_touching_balls():
+    settings = ShotSettings()
+    smeared = table(STILL_BALLS)
+    cv2.line(smeared, (210, 183), (219, 182), WHITE, 10, cv2.LINE_AA)
+    found = find_balls(smeared, settings)
+    assert len(found) - len(found.blurred) == len(STILL_BALLS)
+    assert len(found.blurred) == 1
+    assert found.streaks == pytest.approx(np.array([[214.5, 182.5]]), abs=1)
+
+    touching = table([*STILL_BALLS, (210, 183, WHITE), (221, 182, WHITE)])
+    found = find_balls(touching, settings)
+    assert len(found) == len(STILL_BALLS) + 2
+    assert not found.blurred
+    assert not len(found.streaks)
+
+
 def test_cues_and_arms_are_not_streaks():
     frame = table([(420, 100, WHITE)], arm=200, cue=150)
     found = find_balls(frame, ShotSettings())
