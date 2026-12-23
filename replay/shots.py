@@ -148,6 +148,7 @@ class Balls:
     diameters: np.ndarray = field(default_factory=lambda: np.zeros(0))  # equal-area widths in the small image
     pigments: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # BGR hue, NaN if unreliable
     blurred: frozenset[int] = frozenset()  # round hits superseded by a streak for trail tracking only
+    blocked_pockets: frozenset[int] | None = None  # None when the calibrated view is unavailable
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -767,6 +768,15 @@ def find_balls(
     if table.pocket_zone is not None:
         x, y = np.rint(centres).astype(int).T
         in_pocket_zone = frozenset(np.flatnonzero(table.pocket_zone[y, x]).tolist())
+    blocked_pockets = None
+    if table.search is not None:
+        blocked_pockets = frozenset(
+            i
+            for i, (x, y, radius) in enumerate(table.pockets)
+            if any(
+                cv2.pointPolygonTest(outline, (x, y), True) >= -radius - smallest for outline in occlusions
+            )
+        )
     return Balls(
         centres,
         usual,
@@ -779,6 +789,7 @@ def find_balls(
         diameters=widths,
         pigments=pigments,
         blurred=frozenset(np.flatnonzero(blurred_hits)),
+        blocked_pockets=blocked_pockets,
     )
 
 
