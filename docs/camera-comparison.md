@@ -1,5 +1,8 @@
 # Camera comparison at the 100 cm lamp mount
 
+See the [camera and equipment price list](camera-kit-prices.md) for priced bundles, individual listings
+and items that still need a quote.
+
 **Trial the ELP U3GS05B10C-KH120 first with a USB 3.0 link.** It has a published 2592×1944 mode at
 60 fps, so it avoids depending on how much the BH120's wide mode crops. The BH120 remains the option
 for keeping the original USB 2.0 extender. **The Reolink FE-P is the first inexpensive PoE model to evaluate** if the existing Cat6
