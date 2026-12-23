@@ -84,3 +84,5 @@ Changing the crop makes the app learn the table again at startup, so clear the b
   (about 1570x900), so JPEG takes a few ms more.
 
 See [Comparing fisheye detection](detection-comparison.md) for the offline detection and colour benchmark.
+
+See [Camera upgrade investigation](camera-upgrade.md) for measured coverage, candidate hardware, and an on-table trial plan.
