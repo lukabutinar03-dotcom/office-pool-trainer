@@ -1,9 +1,10 @@
 # Camera upgrade investigation
 
 **Use the centered lamp position at about 96 cm if the lens can point straight down there.** The existing
-100 ± 2 cm position also works in the model with the wide 4:3 camera. Trial its full-height mode at
-50 fps and check the wide 60 fps mode from the centered position. The shortlisted camera uses USB 2.0
-MJPEG, so it may work over the existing extender. Add a low second view if the goal is stroke feedback.
+100 ± 2 cm position also works in the model with the wide 4:3 camera. With the extender replaceable,
+trial the **ELP U3GS05B10C-KH120** in its full-height 60 fps mode on a short USB 3.0 connection first.
+The [USB 3 link options](camera-comparison.md#usb-3-link-for-the-lamp) include a powered extender for
+the existing Cat6. Add a low second view if the goal is stroke feedback.
 
 ## What the office setup is delivering
 
@@ -66,7 +67,8 @@ Check a still from the supplier if its wide lens has appreciable distortion. [Ed
 The [expanded model comparison](camera-comparison.md) includes additional USB and PoE options, coverage
 stress tests and a processing benchmark using the existing break footage.
 
-The enclosed **ELP ELP-USBGS5MP01-BH120** is the first camera to trial. ELP lists a roughly 125° horizontal
+The enclosed **ELP ELP-USBGS5MP01-BH120** is the option for keeping the original USB 2.0 extender.
+ELP lists a roughly 125° horizontal
 lens, a 4:3 colour global-shutter sensor, and **2592×1944 at 50 fps** in MJPEG over USB 2.0. If the
 reported horizontal angle describes the full image and the lens is rectilinear, 4:3 implies roughly
 **110° vertical**. ELP does not publish that vertical figure. Verify corner sharpness and all six pockets
@@ -88,11 +90,12 @@ worth checking against the available surface on the light. [ELP mini-case specif
 | **Basler ace 2 a2A2448-75ucBAS** | Industrial option if reliable short exposures and hard-shot tracking justify a camera integration project. Colour global shutter, 2448×2048 at roughly 72–75 fps. Basler lists it at **€649 net** before a suitable lens, USB 3.0 cabling and a pylon/GenICam adapter in the app. [Basler specifications](https://docs.baslerweb.com/a2a2448-75ucbas), [list price](https://www.baslerweb.com/en/shop/a2a2448-75ucbas/). |
 
 The [installed Lindy 42680 extender](https://int.lindy.com/usb-c4/usb-extension-c222/50m-cat-6-usb-2-0-extender-p10990)
-is USB 2.0. For a USB 3.0 camera, trial a short direct connection first. Then test a full-length, appropriately
-powered active USB 3.0 run or place the PC closer. For PoE, reuse the Cat6 as Ethernet by replacing the
+is USB 2.0. For a USB 3.0 camera, trial a short direct connection first. The **Lindy 43410** extends USB 3.0
+over up to 40 m of Cat6 and can power the remote endpoint from the PC side. A powered active USB 3.0
+cable is an alternative if a new run is easy. For PoE, reuse the Cat6 as Ethernet by replacing the
 extender boxes with an Ethernet link and PoE power source. Verify the cable and connectors for that use.
 A wired RTSP feed still adds camera encode, transport and PC decode latency. Measure it with the stream mode
-you will actually run. [Axis network video latency white paper](https://whitepapers.axis.com/en-us/latency-in-live-network-video-surveillance).
+you will actually run. [Lindy 43410](https://www.lindy.eu/Action-81/100m-Cat-6A-USB-3-2-Gen-1-HDBaseT-Extender), [Axis network video latency white paper](https://whitepapers.axis.com/en-us/latency-in-live-network-video-surveillance).
 
 ## Settings and second-camera choices
 
@@ -138,10 +141,11 @@ handling. [Feed timestamps](../replay/feed.py), [replay history](../replay/shot_
    Record a short marked session with the existing camera and normal lighting at the taped lamp position.
    Repeat with daylight controlled and exposure and white balance locked. Use stable illumination, camera
    logs, a repeatable camera position and a fresh empty-table calibration for each camera setup.
-2. **Trial one primary candidate.** Test the BH120 in 2592×1944 at 50 fps on a short direct USB connection,
-   then over the installed extender at the same lens position. If the workload is too high, check whether
-   2048×1536 at 50 fps preserves the same view. Confirm the actual pixel format, coverage and unique
-   frame rate. The Windows capture code requests width, height and fps but has no explicit pixel-format
+2. **Trial one primary candidate.** Test the KH120 in 2592×1944 at 60 fps MJPEG on a short direct USB 3.0
+   connection, then over the proposed extender at the same lens position. Test the BH120 in 2592×1944
+   at 50 fps if the original USB link is being kept. If the workload is too high, check whether
+   2048×1536 preserves the same view. Confirm the actual pixel format, coverage and unique frame rate.
+   The Windows capture code requests width, height and fps but has no explicit pixel-format
    selection, so check both Media Foundation and DirectShow if negotiation falls back. For an Ethernet
    trial at the taped height, use the panoramic option and set exposure in the camera itself.
 3. **Compare like for like.** Record 20–30 marked shots per setup, including breaks, slow rolls, balls

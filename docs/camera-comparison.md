@@ -1,11 +1,32 @@
 # Camera comparison at the 100 cm lamp mount
 
-**Trial the ELP BH120 first if the existing USB 2.0 route is staying.** Ask for the full 4:3 view at
-2592×1944 and 50 fps. **The ELP U3GS05B10C-KH120 is the stronger 60 fps candidate** if a new USB 3.0
-route is practical. It has a published 4:3 mode at 60 fps, so it avoids depending on how much the BH120's
-wide mode crops. **The Reolink FE-P is the first inexpensive PoE model to evaluate** if the existing Cat6
+**Trial the ELP U3GS05B10C-KH120 first with a USB 3.0 link.** It has a published 2592×1944 mode at
+60 fps, so it avoids depending on how much the BH120's wide mode crops. The BH120 remains the option
+for keeping the original USB 2.0 extender. **The Reolink FE-P is the first inexpensive PoE model to evaluate** if the existing Cat6
 needs to carry Ethernet. Its circular 25 fps feed can cover the table at this height. Its 126 mm diameter
 and 293 g weight have to fit the lamp and its mounting hardware. [BH120](https://www.elpcctv.com/elp-5mp-50fps-1080p-60fps-global-shutter-usb-camera-with-125-degree-no-distortion-lens-mini-case-p-532.html), [ELP USB 3.0 mode and lens table](https://www.elpcctv.com/elp-5mp-global-shutter-usb30-camera-mjpeg-60fps-yuy2-60fps-og05b10-no-distortion-lens-86-degree-p-792.html), [Reolink FE-P](https://reolink.com/us/product/fe-p/?attribute_pa_version=1-camera-poe-version).
+
+## USB 3 link for the lamp
+
+For the reported 15–20 m route, the **Lindy 43410** is the first extender to quote. Its specification
+explicitly supports **5 Gbit/s USB 3.2 Gen 1** and **up to 40 m on Cat6**, with a direct link between the two
+boxes. It supports isochronous USB traffic and power over the category cable, so the single supply can
+stay at the PC end. The receiver takes the KH120's short USB-A-to-C data cable. The reviewed German
+listings were roughly **€322–329**, before region-specific delivery. Cable grade, couplers and the exact
+camera mode still need a test on the installed run. [Lindy specification](https://www.lindy.eu/Action-81/100m-Cat-6A-USB-3-2-Gen-1-HDBaseT-Extender), [Future-X price](https://www.future-x.de/LINDY-Sender-und-Empfaenger-USB-Netzwerk-Extender-USB-3.2-Gen-1-HDBaseT/999883369), [Jacob price](https://www.jacob.de/produkt/lindy-43410-usb-netzwerk-extender-5-gbit-s-schwarz-100501969/).
+
+If a new cable is straightforward to pull, a **20 m hybrid optical USB-A-to-C cable with device power**
+can provide SuperSpeed without two extender boxes. Unibrain lists a bus-powered hybrid model.
+Check the complete end-to-end length with slack, connector clearance, SuperSpeed compatibility and
+power at the lamp. The 15 m Lindy 43229 copper repeater is another option if the measured route with
+slack fits its length. [Unibrain hybrid optical cable](https://store.unibrain.com/shop/usb3x-products/usb-3-0-active-optical-cables/20musb-3-1-gen1-hybrid-aoc-type-a-to-type-c-screw-lock/), [Lindy 43229](https://www.lindy.eu/Action-37/15m-USB-3-0-Active-Extension-Pro).
+
+Start with a short USB cable on one of the office PC's SuperSpeed ports. At **2592×1944**, ELP specifies
+**60 fps in MJPEG** and **35 fps in YUY2** over USB 3.0. Verify the negotiated link, format, resolution and
+unique capture rate before adding the extender. Repeat the test over the installed run and after a
+disconnect and reconnect, with the same lens and lighting. Measure the app's delivered rate separately.
+A stronger link gives the host access to the intended camera mode. The processing budget below still
+limits the app's delivered frame rate. [GEEKOM A5 ports](https://help.geekompc.com/hc/en-us/articles/18581687659535-A5-AMD-Ryzen-7-7730U-United-Kingdom-Specifications-Pricing-and-Availability), [Windows USBView](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/usbview), [ELP capture modes](https://www.elpcctv.com/elp-5mp-global-shutter-usb30-camera-mjpeg-60fps-yuy2-60fps-og05b10-no-distortion-lens-86-degree-p-792.html).
 
 ## Coverage and sampling
 
