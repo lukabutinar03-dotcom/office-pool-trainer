@@ -4,6 +4,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 ## [Unreleased]
 ### Fixed
 - Add missing players during tournament setup, then draw the bracket and start the first match in one tap (#157).
+- Keep nearby moving balls on separate replay tracks using position and colour, retain short motion blurs
+  as single sightings, and resume tracks after brief gaps at collisions (#52).
 - Suppress false replay trails when a stationary ball's detected centre jumps between nearby spots (#144).
 - Recover individual balls in a tight rack when the foreground merges into a single patch (#52).
 - Keep clustered balls visible when their edges line up like a cue shaft (#52).
@@ -22,6 +24,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The table screen keeps its QR code after a temporary outage, and the phone clears expired results. Late responses leave the latest score visible.
 
 ### Added
+- Show likely pots and scratches during automatic replays when a tracked ball reaches a calibrated
+  pocket and stays out of sight (#122).
 - Default new games and tournament draws to recording the winner at the end, with automatic shot replays
   and optional manual scoring (#160).
 - Save and verify daily score backups, with an optional copy off the table PC (#154).

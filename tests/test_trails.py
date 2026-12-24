@@ -334,6 +334,35 @@ def test_at_a_collision_each_ball_keeps_its_own_track(track_cue):
     )
 
 
+@pytest.mark.parametrize(
+    ("target", "stripe", "reemerged", "next_position"),
+    [
+        ((170, 180), (174, 196), (157, 181), (156, 182)),
+        ((168, 173), (182, 204), (172, 199), (179, 207)),
+    ],
+)
+def test_missing_collision_frames_do_not_transfer_the_incoming_track(
+    target, stripe, reemerged, next_position
+):
+    trails = Trails(track_cue=True)
+    stationary_stripe = (*stripe, 0.65)
+    frames = [balls((x, 180, 0.9), (*target, 0.2), stationary_stripe) for x in (80, 100, 120, 140)]
+    play(trails, frames)
+    incoming = trails._cue_track
+    assert incoming is not None
+    stripe_track = trails._tracks[2]
+    for frame in (4, 5):
+        assert trails.add(frame / FPS, balls(stationary_stripe)) is None
+
+    assert trails.add(6 / FPS, balls(stationary_stripe, (*reemerged, 0.82))) == 1
+    assert trails.add(7 / FPS, balls(stationary_stripe, (*next_position, 0.82))) == 1
+    assert trails._cue_track is incoming
+    assert incoming.points[-2] == pytest.approx(np.array(reemerged) / PICTURE)
+    assert incoming.points[-1] == pytest.approx(np.array(next_position) / PICTURE)
+    assert incoming.times == pytest.approx(np.array([0, 1, 2, 3, 6, 7]) / FPS)
+    assert np.allclose(stripe_track.points, np.array(stripe) / PICTURE)
+
+
 def test_a_hidden_ball_is_not_joined_to_another_ball_far_from_its_way():
     # The cue ball rolls under an arm for 0.33 s; meanwhile another ball shows up from under it, off to the
     # side. The cue ball's track waits for the cue ball instead of jumping to it.
@@ -348,6 +377,39 @@ def test_a_hidden_ball_is_not_joined_to_another_ball_far_from_its_way():
     (path,) = trails.paths(0.0, end)  # the other ball stayed put
     assert path.cue and len(path.points) == 16
     assert np.allclose(path.points[:, 1], 200 / PICTURE)
+
+
+def test_competing_tracks_use_both_plausible_sightings():
+    trails = Trails()
+    play(trails, [balls((100, 200, 0.3), (120, 200, 0.3))] * 4)
+    left, right = trails._tracks
+    trails.add(4 / FPS, balls((109, 200, 0.3), (87, 200, 0.3)))
+    assert len(trails._tracks) == 2
+    assert np.array([left.points[-1], right.points[-1]]) * PICTURE == pytest.approx(
+        np.array([[87, 200], [109, 200]])
+    )
+
+
+def test_pigment_distinguishes_two_equally_white_balls():
+    trails = Trails()
+    first = balls((100, 200, 0.3), (120, 200, 0.3))
+    pigments = np.array([[0, 0, 1], [1, 0, 0]])
+    play(trails, [replace(first, pigments=pigments)] * 4)
+    red, blue = trails._tracks
+    crossing = balls((103, 190, 0.3), (117, 210, 0.3))
+    trails.add(4 / FPS, replace(crossing, pigments=pigments[::-1]))
+    assert np.array([red.points[-1], blue.points[-1]]) * PICTURE == pytest.approx(
+        np.array([[117, 210], [103, 190]])
+    )
+
+
+def test_a_streak_observation_supersedes_round_hits_from_the_same_blob():
+    trails = Trails(track_cue=True)
+    play(trails, [balls((100, 200, 0.9))] * 4)
+    moving = with_streaks(balls((134, 200, 0.9), (144, 200, 0.9)), (139, 200, 1, 0))
+    assert trails.add(4 / FPS, replace(moving, blurred=frozenset({0, 1}))) is None
+    (cue,) = trails._tracks
+    assert cue.points[-1] == pytest.approx((139 / PICTURE, 200 / PICTURE))
 
 
 def test_positions_are_kept_only_as_long_as_the_pictures():
@@ -371,6 +433,14 @@ def test_a_fast_ball_gets_its_trail_from_the_first_frame():
     end = play(trails, [balls((50 + 60 * i, 200, 0.85)) for i in range(8)])
     (path,) = trails.paths(0.0, end)
     assert path.cue and len(path.points) == 8
+
+
+def test_a_fast_first_step_at_fifteen_fps_keeps_the_original_track():
+    trails = Trails()
+    for frame, x in enumerate((50, 170, 290, 410)):
+        trails.add(frame / 15, balls((x, 200, 0.85)))
+    (path,) = trails.paths(0, 0.2)
+    assert path.points[:, 0] * PICTURE == pytest.approx([50, 170, 290, 410])
 
 
 def test_without_a_limit_on_the_pictures_all_positions_are_kept():

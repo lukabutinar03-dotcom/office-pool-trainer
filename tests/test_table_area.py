@@ -475,6 +475,7 @@ def test_cue_crossing_the_cushion_does_not_add_a_ball():
     assert area is not None
     frame = cv2.imread(str(FRAMES / "cue-by-the-cushion.png"))
     found = find_balls(frame, ShotSettings(), area)
+    assert not found.blurred
     # The cue crosses the left cushion at (42, 80). The nearby yellow ball at (45, 45) is real.
     expected = [
         (45, 45), (380, 88), (417, 101), (439, 106), (283, 127), (283, 155),
