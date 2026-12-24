@@ -286,6 +286,8 @@ def make_feed(
     history: float = 0.0,
     on_frame: FrameWatcher | None = None,
     controls: CameraControls | None = None,
+    *,
+    on_latest_frame: FrameWatcher | None = None,
 ) -> Feed:
     return Feed(
         name,
@@ -295,21 +297,30 @@ def make_feed(
         args.jpeg_quality,
         history=history,
         on_frame=on_frame,
+        on_latest_frame=on_latest_frame,
     )
 
 
 def make_feeds(
-    args: argparse.Namespace, history: float = 0.0, on_table_frame: FrameWatcher | None = None
+    args: argparse.Namespace,
+    history: float = 0.0,
+    on_table_frame: FrameWatcher | None = None,
+    *,
+    on_latest_table_frame: FrameWatcher | None = None,
 ) -> tuple[Feed, Feed | None]:
     """The table feed and, if `--stroke` was given, the stroke feed. Not started yet.
 
-    Both keep `history` seconds of frames for shot replays; `on_table_frame` sees every table frame.
+    Both keep `history` seconds of frames for shot replays. `on_table_frame` sees every table frame,
+    and `on_latest_table_frame` samples the newest buffered table frame on a worker thread.
     """
     table_transform = make_transform(
         args.rotate, args.crop, args.straighten, args.lens_focal, args.tilt, args.lens_centre
     )
     controls = CameraControls(args.exposure, args.white_balance, args.gain)
-    table = make_feed("table", args.camera, args, table_transform, history, on_table_frame, controls)
+    table = make_feed(
+        "table", args.camera, args, table_transform, history, on_table_frame, controls,
+        on_latest_frame=on_latest_table_frame,
+    )  # fmt: skip
     stroke = None
     if args.stroke:
         stroke = make_feed("stroke", args.stroke, args, make_transform(args.stroke_rotate), history=history)

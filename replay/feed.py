@@ -1,7 +1,7 @@
 """One camera feed: reads a source on a background thread and keeps a live and a delayed frame.
 
-It also keeps the last few seconds of frames (`history`), so shots can be played back from them, and hands
-every frame to an optional watcher (`on_frame`), which the table feed uses for shot detection.
+It also keeps the last few seconds of frames (`history`), so shots can be played back from them. A watcher
+can see every frame (`on_frame`) or sample the latest frame on its own thread (`on_latest_frame`).
 
 Reading on its own thread means a slow screen redraw never makes us drop camera frames. If the camera
 disappears (unplugged, extender glitch, phone app closed) the feed keeps retrying, so the app on the
@@ -42,6 +42,8 @@ class Feed:
         clock: Clock = time.monotonic,
         history: float = 0.0,
         on_frame: Callable[[float, Frame], None] | None = None,
+        *,
+        on_latest_frame: Callable[[float, Frame], None] | None = None,
     ):
         self.name = name
         self.delay = delay
@@ -53,10 +55,14 @@ class Feed:
         self._buffer = DelayBuffer(delay)
         self._history: FrameHistory[Frame | bytes] | None = FrameHistory(history) if history > 0 else None
         self._on_frame = on_frame
+        self._on_latest_frame = on_latest_frame
         self._watcher_failed = False
         self._lock = threading.Lock()
+        self._frame_ready = threading.Condition(self._lock)
+        self._pending_frame: tuple[float, Frame] | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._watcher_thread: threading.Thread | None = None
         self._live: Frame | None = None
         self._disconnected_at: float | None = None
         self._cache: tuple[object, Frame] | None = None  # last decoded delayed frame
@@ -69,13 +75,26 @@ class Feed:
         return self._live is not None
 
     def start(self) -> None:
+        if self._on_latest_frame is not None:
+            self._watcher_thread = threading.Thread(
+                target=self._watch_latest,
+                args=(self._on_latest_frame,),
+                name=f"watch-{self.name}",
+                daemon=True,
+            )
+            self._watcher_thread.start()
         self._thread = threading.Thread(target=self._run, name=f"feed-{self.name}", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
-        self._stop.set()
+        with self._frame_ready:
+            self._stop.set()
+            self._pending_frame = None
+            self._frame_ready.notify()
         if self._thread is not None:
             self._thread.join(timeout=5)
+        if self._watcher_thread is not None:
+            self._watcher_thread.join(timeout=5)
 
     def live(self) -> Frame | None:
         """The newest frame, or None while the source is not delivering."""
@@ -125,27 +144,46 @@ class Feed:
             return self._history.between(start, end)
 
     def add_frame(self, frame: Frame) -> None:
-        """Store one frame from the source. Called by the reader thread; public so it can be tested."""
+        """Timestamp a newly read frame before transforming and storing it."""
+        captured_at = self._clock()
         frame = self._transform(frame)
         if not frame.size:
             raise ValueError("the crop is outside the camera image")
         item = encode(frame, self._quality)
-        now = self._clock()
         with self._lock:
-            self._buffer.push(now, item)
+            self._buffer.push(captured_at, item)
             if self._history is not None:
-                self._history.push(now, item)
+                self._history.push(captured_at, item)
             self._live = frame
             self._disconnected_at = None
-        self._report_rate(frame, now)
+        self._report_rate(frame, captured_at)
         if self._on_frame is not None:
-            try:
-                self._on_frame(now, frame)
-                self._watcher_failed = False
-            except Exception:  # a bug in the watcher must not stop the camera; log it once, not every frame
-                if not self._watcher_failed:
-                    log.exception("%s: frame watcher failed", self.name)
-                self._watcher_failed = True
+            self._watcher_failed = self._notify(self._on_frame, captured_at, frame, self._watcher_failed)
+        if self._on_latest_frame is not None:
+            with self._frame_ready:
+                if not self._stop.is_set():
+                    self._pending_frame = captured_at, frame
+                    self._frame_ready.notify()
+
+    def _watch_latest(self, watcher: Callable[[float, Frame], None]) -> None:
+        failed = False
+        while True:
+            with self._frame_ready:
+                self._frame_ready.wait_for(lambda: self._pending_frame is not None or self._stop.is_set())
+                if self._pending_frame is None:
+                    return
+                timestamp, frame = self._pending_frame
+                self._pending_frame = None
+            failed = self._notify(watcher, timestamp, frame, failed)
+
+    def _notify(self, watcher: Callable[[float, Frame], None], t: float, frame: Frame, failed: bool) -> bool:
+        try:
+            watcher(t, frame)
+        except Exception:  # a bug in a watcher must not stop the camera; log it once, not every frame
+            if not failed:
+                log.exception("%s: frame watcher failed", self.name)
+            return True
+        return False
 
     def _report_rate(self, frame: Frame, now: float) -> None:
         """Log the size and frame rate the source really delivers, once, a few seconds after connecting.
@@ -205,6 +243,7 @@ class Feed:
 
     def _lost(self, message: str) -> None:
         with self._lock:
+            self._pending_frame = None
             if self._live is not None:
                 self._disconnected_at = self._clock()
                 self._live = None

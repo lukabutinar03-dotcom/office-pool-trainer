@@ -1,6 +1,6 @@
 """Automatic replay of every shot: turns detected shots into clips and keeps time while one plays.
 
-The table feed calls `on_frame` for every frame (on its reader thread). When the detector reports the end of
+The table feed calls `on_frame` for each frame it sends to the detector. When the detector reports the end of
 a shot, its clip starts playing at once, at normal speed: from `before` seconds before the first ball moved
 to `after` seconds after the last one stopped, at most `longest` seconds (the start with the hit is kept,
 the end is cut off). A shot found while another replay is playing does not cut it off (#39): it is nearly
@@ -105,6 +105,8 @@ class ShotReplay:
         clock: Callable[[], float] = time.monotonic,
         history: float | None = None,
         trails: bool = True,
+        *,
+        background_detection: bool = False,
     ):
         self.detector = detector or ShotDetector()
         self.clip_settings = clip or ClipSettings()
@@ -115,6 +117,7 @@ class ShotReplay:
         self._pocket_views = FrameHistory[frozenset[int] | None](self._ball_counts.seconds)
         self._pocket_table: TableArea | None = None
         self._clock = clock
+        self._background_detection = background_detection
         self._history = history  # seconds of pictures the feeds keep, None for no limit
         self._tracks = Trails(
             keep=history if trails else max(2 * LOST, self._pocket_views.seconds), track_cue=True
@@ -153,7 +156,7 @@ class ShotReplay:
         self._clip_listeners.append(listener)
 
     def on_frame(self, t: float, frame: Frame) -> None:
-        """Called by the table feed with every frame and its time."""
+        """Called by the table feed with the frame and its capture time."""
         shot = self.detector.update(t, frame)
         balls = self.detector.found
         table = self.detector.table.area
@@ -175,7 +178,8 @@ class ShotReplay:
                 self._pocket_views.push(t, pocket_view)
         self._observation = TableObservation(t, frame, balls, table, cue)
         if shot is not None:
-            self.add(shot, t)
+            # Start playback when the background result is ready so it shows the whole pre-roll.
+            self.add(shot, self._clock() if self._background_detection else t)
 
     def _playback_for(self, clip: Clip, now: float) -> Playback:
         cue_tracks = self.trails.cue_tracks(clip.end) if self.trails is not None else frozenset()

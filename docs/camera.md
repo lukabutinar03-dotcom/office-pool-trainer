@@ -16,6 +16,23 @@ mounted height. The 720p mode at 60 fps crops out part of that view.
 The app logs what it really gets a few seconds after connecting, for example
 `table: 1920x1080 at 30.4 fps`. If the replay looks choppy, check that line first.
 
+## Trying a higher capture rate
+
+For a camera mode that supports 60 fps, request its width and height with `--width` and `--height`
+and add `--fps 60 --background-detection` to `replay/web.py`. For example, to try the installed
+camera's cropped 60 fps mode with a fresh framing, run:
+
+```powershell
+python replay/web.py --width 1280 --height 720 --fps 60 --background-detection
+```
+
+The background detector takes the newest frame whenever it is ready, so it may skip some observations
+of fast-moving balls or miss a short shot under load. The feed publishes and buffers every frame it
+reads and forwards it to the game recorder at the configured framing. Check the measured rate in the
+app log. At 60 fps the camera and per-frame processing have about 16.7 ms per frame, and the replay
+buffers hold about twice as many frames per second as at 30 fps. Use framing and calibration that match
+the camera mode. The installed camera's full-table mode is 1080p at 30 fps.
+
 ## Opening the camera quickly
 Media Foundation normally takes about **14 seconds** to open this camera. With the setting
 `OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS=0` it takes about 1 second. The app sets it for you. It has to
