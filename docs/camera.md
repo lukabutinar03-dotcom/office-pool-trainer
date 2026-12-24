@@ -16,6 +16,12 @@ mounted height. The 720p mode at 60 fps crops out part of that view.
 The app logs what it really gets a few seconds after connecting, for example
 `table: 1920x1080 at 30.4 fps`. If the replay looks choppy, check that line first.
 
+For a higher-resolution camera, `--table-output-width 1600` keeps the requested capture mode but shrinks
+the table image after framing and before JPEG buffering. This can reduce processing time at the cost of
+detail in the live view and new replays and game recordings. It preserves the aspect ratio and never upscales.
+The app's default is to keep the full framed resolution. Clear the table to relearn its calibration after
+changing the output width.
+
 ## Opening the camera quickly
 Media Foundation normally takes about **14 seconds** to open this camera. With the setting
 `OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS=0` it takes about 1 second. The app sets it for you. It has to

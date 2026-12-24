@@ -9,7 +9,8 @@ import pytest
 import sources
 from feed import Feed
 from frames import make_transform
-from options import make_feed
+from options import make_feed, make_feeds
+from web import parse_args
 
 
 class Clock:
@@ -52,6 +53,19 @@ def test_feed_applies_transform_and_compression():
     out = feed.delayed(clock.now)
     assert out.shape == (10, 32, 3)
     assert abs(int(out.mean()) - 100) <= 2
+
+
+def test_table_output_width_applies_after_framing_and_only_to_the_table():
+    args = parse_args(
+        ["--camera", "test", "--stroke", "test", "--crop", "0,0,24,16", "--rotate", "90",
+         "--table-output-width", "8"]
+    )  # fmt: skip
+    table, stroke = make_feeds(args)
+    assert stroke is not None
+    table.add_frame(solid(100))
+    stroke.add_frame(solid(100))
+    assert cv2.imdecode(np.frombuffer(table.live_item(), np.uint8), cv2.IMREAD_COLOR).shape == (12, 8, 3)
+    assert stroke.live().shape == (24, 32, 3)
 
 
 class FlakySource:
