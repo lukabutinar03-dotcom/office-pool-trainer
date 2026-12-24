@@ -315,13 +315,13 @@ def test_web_args():
     assert parse_args(["--data", "d", "--sounds", "s"]).sounds == "s"
     assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 8, 20)
     assert args.shot_jitter == 1.0
-    assert not args.no_trails
+    assert not args.no_trails and not args.background_detection
     args = parse_args(
         ["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0", "--no-trails"]
-        + ["--shot-jitter", "0"]
+        + ["--shot-jitter", "0", "--background-detection"]
     )
     assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
-    assert args.no_trails
+    assert args.no_trails and args.background_detection
     shot, clip = shot_settings(args)
     assert (shot.move, shot.cloth_hue, shot.edge, shot.jitter, clip.before) == (0.3, 8, 0.0, 0.0, 0.0)
 

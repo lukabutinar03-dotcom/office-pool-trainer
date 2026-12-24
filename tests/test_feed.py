@@ -1,5 +1,7 @@
 import logging
+import threading
 import time
+from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -215,3 +217,60 @@ def test_feed_shows_every_frame_to_its_watcher_and_survives_its_errors(caplog):
     assert seen == [(0.0, 1), (0.125, 2), (0.25, 3), (0.375, 4)]  # transformed, with the feed's time
     assert len([r for r in caplog.records if "watcher" in r.getMessage()]) == 1  # logged once
     assert feed.live()[0, 0, 0] == 4
+
+
+def test_slow_background_watcher_samples_latest_without_holding_up_video():
+    clock = Clock()
+    frames = Queue()
+    source = Mock()
+    started, release, recorded, caught_up = (threading.Event() for _ in range(4))
+    video, watched = [], []
+
+    def transform(frame):
+        clock.now += 0.005  # the timestamp must precede even a slow transform
+        return frame
+
+    def record(timestamp, frame):
+        video.append((timestamp, int(frame[0, 0, 0])))
+
+    def watch(timestamp, frame):
+        watched.append((timestamp, int(frame[0, 0, 0])))
+        if len(watched) == 1:
+            started.set()
+            release.wait(5)
+        else:
+            caught_up.set()
+
+    def read():
+        if len(video) == 4:
+            recorded.set()
+        frame = frames.get()
+        if frame is not None:
+            clock.now = int(frame[0, 0, 0]) / 60
+        return frame
+
+    source.read.side_effect = read
+    feed = Feed(
+        "table", lambda: source, delay=1, transform=transform, jpeg_quality=0, clock=clock, history=3,
+        on_frame=record, on_latest_frame=watch,
+    )  # fmt: skip
+    feed.start()
+    try:
+        frames.put(solid(0))
+        assert started.wait(5)
+        for i in range(1, 4):
+            frames.put(solid(i))
+        assert recorded.wait(5)
+        assert video == [(i / 60, i) for i in range(4)]
+        assert watched == [(0.0, 0)]
+        assert [(t, int(frame[0, 0, 0])) for t, frame in feed.clip_frames(0, 1)] == video
+        assert feed.live()[0, 0, 0] == 3
+        assert feed.delayed_item(0.999) is None
+        assert feed.delayed_item(1.0)[0, 0, 0] == 0
+        release.set()
+        assert caught_up.wait(5)
+        assert watched == [(0.0, 0), (3 / 60, 3)]
+    finally:
+        release.set()
+        frames.put(None)
+        feed.stop()

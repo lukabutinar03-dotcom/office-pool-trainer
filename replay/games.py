@@ -594,7 +594,7 @@ class Table:
     # --- shots
 
     def shot_detected(self, shot: Shot, now: float) -> None:
-        """A shot has ended (from the shot detector, on its reader thread). `shot` and `now` are on the
+        """A shot has ended (from the shot detector). `shot` and `now` are on the
         detector's clock; the shot is saved on this one. Counts only while a game is on."""
         with self._lock:
             game = self._state.game

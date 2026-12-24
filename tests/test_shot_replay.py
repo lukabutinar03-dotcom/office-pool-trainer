@@ -78,6 +78,27 @@ def test_shot_plays_once_at_normal_speed_then_returns_to_live():
     assert shots.frame_time(19.0) is None
 
 
+def test_a_background_detection_keeps_capture_times_and_starts_playback_when_ready(monkeypatch):
+    clock = Clock()
+    clock.now = 15.0
+    shots = ShotReplay(clock=clock, background_detection=True)
+    examined, reported = [], []
+    shot = Shot(10.0, 13.0)
+
+    def detect(timestamp, frame):
+        examined.append(timestamp)
+        return shot
+
+    monkeypatch.setattr(shots.detector, "update", detect)
+    shots.add_listener(lambda result, now: reported.append((result.start, result.end, now)))
+    shots.on_frame(14.5, np.zeros((32, 32, 3), dtype=np.uint8))
+
+    assert examined == [14.5]
+    assert reported == [(10.0, 13.0, 15.0)]
+    assert shots.frame_time(15.0) == 9.0
+    assert shots.status(15.0)["replay"]["position"] == 0.0
+
+
 def test_pocket_result_appears_only_after_that_moment_in_the_buffered_replay():
     replays = ShotReplay(history=5, trails=False)
     replays._pocket_table = SimpleNamespace(size=(500, 300), pockets=[(400, 200, 12)])

@@ -98,6 +98,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     add_shot_options(p)
     p.add_argument(
+        "--background-detection",
+        action="store_true",
+        help="detect shots on a separate thread, sampling the newest frame when detection falls behind",
+    )
+    p.add_argument(
         "--no-trails",
         action="store_true",
         help="don't draw the balls' trails on shot replays (they cost the table PC some work during one)",
@@ -169,14 +174,23 @@ def main() -> None:
     setup_logging(args.log_file)
     shot, clip = shot_settings(args)
     locked = TableLock(shot, Path(args.data) / TABLE_FILE, table_camera_key(args))
-    shots = ShotReplay(ShotDetector(shot, locked), clip, history=args.history, trails=not args.no_trails)
+    shots = ShotReplay(
+        ShotDetector(shot, locked), clip, history=args.history, trails=not args.no_trails,
+        background_detection=args.background_detection,
+    )  # fmt: skip
     recorder = GameRecorder(Path(args.data) / "game-recordings")
 
     def on_table_frame(timestamp: float, frame: Frame) -> None:
         recorder.add_frame(timestamp, frame)
-        shots.on_frame(timestamp, frame)
+        if not args.background_detection:
+            shots.on_frame(timestamp, frame)
 
-    table, stroke = make_feeds(args, history=args.history, on_table_frame=on_table_frame)
+    table, stroke = make_feeds(
+        args,
+        history=args.history,
+        on_table_frame=on_table_frame,
+        on_latest_table_frame=shots.on_frame if args.background_detection else None,
+    )
     store = Store(Path(args.data) / DB_NAME)
     backups = ScoreBackups(store.path)
     games = Table(store, shots, default_kind=args.game)
