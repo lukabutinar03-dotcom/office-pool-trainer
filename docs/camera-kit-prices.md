@@ -7,6 +7,21 @@ software work are separate. A **€15–30 mounting allowance** covers a small b
 relief, subject to the lamp and camera case. Larger domes need a separately priced mounting arrangement.
 [ECB exchange rate](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html).
 
+## 96 cm shortlist
+
+These are listing snapshots before delivery to Slovenia. The installed Accum originally cost
+approximately €40 and needs no new purchase to keep using it. The totals for each replacement
+include a €15–30 mount allowance. The USB 3.0 column also adds the [€328.69 Lindy 43410 listing](https://www.jacob.de/produkt/lindy-43410-usb-netzwerk-extender-5-gbit-s-schwarz-100501969/),
+using the existing Cat6. See the [app FPS comparison](camera-comparison.md#five-cameras-at-96-cm).
+
+| Camera | Camera price | With existing Lindy 42680 | With new Lindy 43410 |
+| --- | ---: | ---: | ---: |
+| Current Accum | ~€40 originally | No new spend | €328.69 additional |
+| [Enclosed SVPRO AR0234](https://www.amazon.de/dp/B0DYD8ZJTV) | €92.26 | €107.26–122.26 | €435.95–450.95 |
+| [SVPRO TH120](https://www.amazon.de/dp/B0H3ZYS7QQ) | €106.62 | €121.62–136.62 | €450.31–465.31 |
+| [ELP IMX415 H120 4K30](https://www.amazon.de/dp/B0CFF7GXBY) | €141.47 | €156.47–171.47 | €485.16–500.16 |
+| [ELP 5 MP H120](https://www.amazon.de/dp/B0HBWTHQCG) | €182.48 | €197.48–212.48 | €526.17–541.17 |
+
 ## Practical bundles
 
 | Bundle | Parts | Equipment estimate |

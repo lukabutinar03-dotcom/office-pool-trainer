@@ -1,5 +1,9 @@
 # Camera upgrade investigation
 
+See the [five-camera comparison](camera-comparison.md#five-cameras-at-96-cm) for the 96 cm shortlist,
+both Lindy extenders and the latest app FPS benchmark. The wider investigation below covers other
+mount positions, camera types and connection options.
+
 **Use the centered lamp position at about 96 cm if the lens can point straight down there.** The existing
 100 ± 2 cm position also works in the model with the wide 4:3 camera. With the extender replaceable,
 trial the **ELP U3GS05B10C-KH120** in its full-height 60 fps mode on a short USB 3.0 connection first.

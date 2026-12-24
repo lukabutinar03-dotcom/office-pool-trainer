@@ -46,8 +46,8 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 
 ## Next steps
 - [ ] Decide where the screen and the mini PC go
-- [x] Measure the height from the cloth to the camera lens at the taped lamp mount (100 ± 2 cm)
-- [ ] Measure the playing surface and the rail-to-rail footprint around the pockets
+- [x] Confirm the 9 ft playing surface and the taped camera height (100 ± 2 cm above the cloth)
+- [ ] Measure the outer rail footprint for the [centered 96 cm camera comparison](docs/camera-comparison.md#five-cameras-at-96-cm)
 - [x] Set up the mini PC (it stays on Windows for now), see [docs/deployment.md](docs/deployment.md)
 - [x] Run the cable through the ceiling and mount the camera on the lamp
 - [x] First version: live and delayed replay on the screen

@@ -1,9 +1,40 @@
-# Camera comparison at the 100 cm lamp mount
+# Camera comparison at 100 cm and 96 cm
 
 See the [camera and equipment price list](camera-kit-prices.md) for priced bundles, individual listings
 and items that still need a quote.
 
-**Trial the ELP U3GS05B10C-KH120 first with a USB 3.0 link.** It has a published 2592×1944 mode at
+## Five cameras at 96 cm
+
+The shortlist uses a camera directly above the table center, 96 cm from the lens to the cloth, and a
+9 ft playing surface. The simulation estimated the outer footprint at 3.15 × 1.79 m and compared the
+same straightened table crop at 1570 × 902. The ball pixel counts estimate sensor sampling at the same
+spot on the table. They depend on the modeled lens and do not measure sharpness or motion blur.
+
+| Camera | Input and rated FPS | Sensor pixels across the sample ball | App FPS on Lindy 42680 (USB 2.0) | App FPS on Lindy 43410 (USB 3.0) |
+| --- | --- | ---: | --- | --- |
+| Current Accum, straightened | 1920 × 1080 at 30 fps | ~12 | **29.5 measured** | ~30 estimated |
+| Enclosed SVPRO AR0234 | 1920 × 1200 at 90 fps in MJPEG | ~34 at 120°, ~30 at 126° | ~24–26 estimated | ~24–26 estimated |
+| SVPRO TH120 | 1920 × 1200 at 120 fps on USB 3.0 | ~30 | Up to ~26 by processing time, full-size USB 2.0 mode unverified | ~24–26 estimated |
+| ELP IMX415 H120 | 3840 × 2160 at 30 fps in MJPEG | ~63 | ~12–13 estimated | ~12–13 estimated |
+| ELP 5 MP H120 | 2592 × 1944 at 60 fps in MJPEG | ~41 | ~17–18 estimated | ~17–18 estimated |
+
+The Accum measurement counts 590 frames delivered by the local live stream over 20 seconds. The
+replacement estimates use archived-break processing at each input size and assume a working MJPEG
+connection. They exclude hardware and extender verification. The USB 3.0 estimate for the Accum
+assumes the same capture mode as on USB 2.0.
+
+Keep the 42680 for this shortlist. The 43410 can enable the TH120's faster capture mode, while
+processing throughput on the office PC limits the app rates above. The recommended first check for
+the TH120 is a short direct USB 3.0 connection, followed by a separate app throughput test. The
+ELP IMX415 H120 is the detail-first option, at a lower estimated app frame rate.
+
+In the 4K archived-break simulation, limiting the output to 1600 pixels wide reduced median decode,
+JPEG buffering and detection time from 78.5 ms to 64.8 ms per frame, about 13 to 15 processing fps.
+The [proposed output-width option](https://github.com/lukabutinar03-dotcom/office-pool-trainer/pull/169) trades image detail for that speed.
+
+## Wider hardware investigation
+
+**Trial the ELP U3GS05B10C-KH120 first when evaluating full-size 60 fps capture over USB 3.0.** It has a published 2592×1944 mode at
 60 fps, so it avoids depending on how much the BH120's wide mode crops. The BH120 remains the option
 for keeping the original USB 2.0 extender. **The Reolink FE-P is the first inexpensive PoE model to evaluate** if the existing Cat6
 needs to carry Ethernet. Its circular 25 fps feed can cover the table at this height. Its 126 mm diameter
