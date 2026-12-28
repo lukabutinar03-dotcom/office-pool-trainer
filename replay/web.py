@@ -105,6 +105,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = p.parse_args(argv)
     check_camera_options(p, args)
     check_shot_options(p, args)
+    if args.table_output_width is not None and args.table_output_width < args.shot_width:
+        p.error(f"--table-output-width must be at least --shot-width ({args.shot_width} pixels)")
     if not 1 <= args.port <= 65535:
         p.error("--port must be 1 to 65535")
     if args.sounds is None:
