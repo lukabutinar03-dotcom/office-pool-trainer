@@ -3,6 +3,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Fixed
+- Reduce the wait to watch saved replays and export single shots or selected clips as full-resolution MP4s (#172).
 - Add missing players during tournament setup, then draw the bracket and start the first match in one tap (#157).
 - Keep nearby moving balls on separate replay tracks using position and colour, retain short motion blurs
   as single sightings, and resume tracks after brief gaps at collisions (#52).

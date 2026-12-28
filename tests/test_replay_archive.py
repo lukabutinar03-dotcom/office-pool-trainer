@@ -16,7 +16,7 @@ from replay_export import stream_mp4
 from shot_replay import Clip, ClipSettings, ShotReplay
 from shots import Balls, Shot
 from trails import Trails
-from webapp import create_app, mjpeg_part
+from webapp import ReplayVideoResponse, create_app, mjpeg_part
 
 
 def test_saves_every_clip_and_plays_history_after_restart(tmp_path):
@@ -262,10 +262,68 @@ def test_playback_sends_a_decodable_fragment_before_the_end():
     jpeg = as_jpeg(np.full((32, 48, 3), 30, np.uint8))
     replay = SavedReplay(1, 1, {"table": [(0, jpeg)]})
 
-    with closing(stream_mp4(replay)) as chunks:
+    with closing(stream_mp4(replay, {"table": jpeg})) as chunks:
         initial_video = next(chunks) + next(chunks)
         with av.open(BytesIO(initial_video)) as video:
-            assert 0 < sum(1 for _ in video.decode(video=0)) < 30
+            assert 0 < sum(1 for _ in video.decode(video=0)) <= 3
+
+
+def test_streamed_replay_keeps_its_camera_timing_when_the_archive_rotates(tmp_path):
+    archive = ReplayArchive(tmp_path / "replays.sqlite3", ())
+    try:
+        frames = [
+            ("table", -0.5, b"pre-roll"),
+            ("table", 0, b"start"),
+            ("table", 0.125, b"next"),
+            ("table", 0.5, b"end"),
+            ("stroke", 0.25, b"stroke"),
+        ]
+        with archive._connect() as db, db:
+            db.execute("INSERT INTO replays (id, recorded_at, duration) VALUES (1, 123, 1)")
+            db.executemany("INSERT INTO frames VALUES (1, ?, ?, ?)", frames)
+
+        saved = archive.load(1)
+        assert saved is not None
+        with archive.video_source(1) as video:
+            with archive._connect() as db, db:
+                db.execute("DELETE FROM replays WHERE id = 1")
+            assert archive.load(1) is None
+            assert video.samples == {"table": b"pre-roll", "stroke": b"stroke"}
+            for position in (0, 0.1, 0.125, 0.5, 0.9):
+                for feed in video.samples:
+                    assert video.frame(feed, position) == saved.frame(feed, position)
+    finally:
+        archive.close()
+
+
+def test_playback_closes_the_stream_on_disconnect():
+    closed = False
+
+    def chunks():
+        nonlocal closed
+        try:
+            yield b"first fragment"
+            yield b"next fragment"
+        finally:
+            closed = True
+
+    async def disconnect_after_first_chunk():
+        first_chunk = asyncio.Event()
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                first_chunk.set()
+                await asyncio.Future()
+
+        async def receive():
+            await first_chunk.wait()
+            return {"type": "http.disconnect"}
+
+        response = ReplayVideoResponse(chunks())
+        await response({"type": "http"}, receive, send)
+        assert closed
+
+    asyncio.run(disconnect_after_first_chunk())
 
 
 def test_replay_last_loads_its_saved_clip_after_buffer_expiry(tmp_path):
