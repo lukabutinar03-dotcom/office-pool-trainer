@@ -341,6 +341,7 @@ def test_web_args():
         ["--ball-surround", "0.9"],
         ["--shot-still", "0"],
         ["--shot-width", "8"],
+        ["--shot-width", "800", "--table-output-width", "799"],
         ["--replay-after", "-1"],
         ["--shot-shortest", "5", "--shot-longest", "2"],
         ["--history", "5"],  # shorter than the longest replay

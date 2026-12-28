@@ -146,6 +146,7 @@ class Feed:
     def add_frame(self, frame: Frame) -> None:
         """Timestamp a newly read frame before transforming and storing it."""
         captured_at = self._clock()
+        capture_shape = frame.shape[:2]
         frame = self._transform(frame)
         if not frame.size:
             raise ValueError("the crop is outside the camera image")
@@ -156,7 +157,7 @@ class Feed:
                 self._history.push(captured_at, item)
             self._live = frame
             self._disconnected_at = None
-        self._report_rate(frame, captured_at)
+        self._report_rate(capture_shape, frame.shape[:2], captured_at)
         if self._on_frame is not None:
             self._watcher_failed = self._notify(self._on_frame, captured_at, frame, self._watcher_failed)
         if self._on_latest_frame is not None:
@@ -185,8 +186,8 @@ class Feed:
             return True
         return False
 
-    def _report_rate(self, frame: Frame, now: float) -> None:
-        """Log the size and frame rate the source really delivers, once, a few seconds after connecting.
+    def _report_rate(self, capture_shape: tuple[int, int], output_shape: tuple[int, int], now: float) -> None:
+        """Log the capture size, delivered frame rate and any change in output size once per connection.
 
         Cameras quietly fall back to other modes (the table camera gives 9 fps if asked for 720p at 30),
         so this is the first thing to check when the replay looks choppy.
@@ -199,8 +200,10 @@ class Feed:
         self._count += 1
         elapsed = now - self._count_start
         if elapsed >= RATE_REPORT_SECONDS:
-            h, w = frame.shape[:2]
-            log.info("%s: %dx%d at %.1f fps", self.name, w, h, self._count / elapsed)
+            height, width = capture_shape
+            output_height, output_width = output_shape
+            output = f" (output {output_width}x{output_height})" if output_shape != capture_shape else ""
+            log.info("%s: %dx%d at %.1f fps%s", self.name, width, height, self._count / elapsed, output)
             self._count = -1
 
     def _run(self) -> None:
