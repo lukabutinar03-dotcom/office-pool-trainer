@@ -32,10 +32,12 @@ from ipaddress import ip_address, ip_network
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Lock
 from typing import Annotated, Protocol
 from urllib.parse import urlsplit
 
 import segno
+from anyio import CancelScope
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg, decode
@@ -49,6 +51,7 @@ from replay_export import export_mp4, stream_mp4, write_mp4
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 from store import Store
 from window import ScreenWindow
@@ -74,14 +77,26 @@ class ReplayVideoResponse(StreamingResponse):
     def __init__(self, chunks: Generator[bytes, None, None]):
         # Resolve the selected shot before sending a success status.
         first = next(chunks)
-        self.chunks = chunks
-        super().__init__(chain((first,), chunks), media_type="video/mp4")
+        self._chunks = chunks
+        lock = self._lock = Lock()
+
+        def next_chunk() -> bytes | None:
+            with lock:
+                return next(chunks, None)
+
+        super().__init__(chain((first,), iter(next_chunk, None)), media_type="video/mp4")
+
+    def _close_chunks(self) -> None:
+        # A cancelled request can leave its encoding worker running.
+        with self._lock:
+            self._chunks.close()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:
-            self.chunks.close()
+            with CancelScope(shield=True):
+                await run_in_threadpool(self._close_chunks)
 
 
 class ScreenWindowControl(Protocol):

@@ -2,6 +2,7 @@ opencv-python>=4.9
 numpy>=1.24
 scipy>=1.11
 fastapi>=0.115
+anyio>=3.6.2
 uvicorn>=0.30
 segno>=1.6
 av>=14

@@ -326,6 +326,45 @@ def test_playback_closes_the_stream_on_disconnect():
     asyncio.run(disconnect_after_first_chunk())
 
 
+def test_playback_closes_after_encoding_finishes_when_request_is_cancelled():
+    async def cancel_during_encoding():
+        loop = asyncio.get_running_loop()
+        encoding = asyncio.Event()
+        release_encoder = threading.Event()
+        closed = threading.Event()
+
+        def chunks():
+            try:
+                yield b"first fragment"
+                loop.call_soon_threadsafe(encoding.set)
+                assert release_encoder.wait(5)
+                yield b"next fragment"
+            finally:
+                closed.set()
+
+        async def send(message):
+            pass
+
+        async def receive():
+            await asyncio.Future()
+
+        response = ReplayVideoResponse(chunks())
+        scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+        request = asyncio.create_task(response(scope, receive, send))
+        try:
+            await asyncio.wait_for(encoding.wait(), timeout=5)
+            request.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release_encoder.set()
+
+        with pytest.raises(asyncio.CancelledError):
+            await request
+        assert closed.is_set()
+
+    asyncio.run(cancel_during_encoding())
+
+
 def test_replay_last_loads_its_saved_clip_after_buffer_expiry(tmp_path):
     now = 0.0
     table = Feed("table", lambda: None, delay=1, history=5, clock=lambda: now)
