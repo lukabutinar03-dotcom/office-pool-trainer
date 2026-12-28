@@ -33,6 +33,7 @@ def test_all_options():
         ["--screen", "big"],
         ["--crop", "1,2"],
         ["--jpeg-quality", "101"],
+        ["--table-output-width", "0"],
         ["--rotate", "45"],
         ["--straighten", "0"],
         ["--straighten", "1.5"],

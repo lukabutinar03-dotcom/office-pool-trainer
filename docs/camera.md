@@ -13,8 +13,34 @@ plugged straight into the PC, with OpenCV's default Windows backend (Media Found
 The installed camera uses **1080p at 30 fps**, the app default. The 180° lens covers the table at the
 mounted height. The 720p mode at 60 fps crops out part of that view.
 
-The app logs what it really gets a few seconds after connecting, for example
-`table: 1920x1080 at 30.4 fps`. If the replay looks choppy, check that line first.
+The app logs the capture resolution and the frame rate it delivers a few seconds after connecting. If
+framing or resizing changes the dimensions, the log also shows the output size. For example,
+`table: 3840x2160 at 29.8 fps (output 1600x900)`. If the replay looks choppy, check that line first.
+
+For a higher-resolution camera, `--table-output-width 1600` keeps the requested capture mode but shrinks
+the table image after framing and before JPEG buffering. This can reduce processing time at the cost of
+detail in the live view and new replays and game recordings. It preserves the aspect ratio and never upscales.
+In the web app, the cap must be at least `--shot-width` (520 pixels by default) to preserve the configured
+shot-detection resolution. The app keeps the full framed resolution by default. After changing the output
+width, start the app with the table clear so it can learn the new calibration.
+
+## Trying a higher capture rate
+
+For a camera mode that supports 60 fps, request its width and height with `--width` and `--height`
+and add `--fps 60 --background-detection` to `replay/web.py`. For example, to try the installed
+camera's cropped 60 fps mode with a fresh framing, run:
+
+```powershell
+python replay/web.py --width 1280 --height 720 --fps 60 --background-detection
+```
+
+The background detector takes the newest frame whenever it is ready, so it may skip some observations
+of fast-moving balls or miss a short shot under load. If the detector finishes after the shot footage
+has left the buffer, the app still registers the detected shot and skips its replay. The feed publishes
+and buffers every frame it reads and forwards it to the game recorder at the configured framing. Check
+the measured rate in the app log. At 60 fps the camera and per-frame processing have about 16.7 ms per
+frame, and the replay buffers hold about twice as many frames per second as at 30 fps. Use framing and
+calibration that match the camera mode. The installed camera's full-table mode is 1080p at 30 fps.
 
 ## Opening the camera quickly
 Media Foundation normally takes about **14 seconds** to open this camera. With the setting
