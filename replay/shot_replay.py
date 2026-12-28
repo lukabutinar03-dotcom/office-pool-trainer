@@ -1,6 +1,6 @@
 """Automatic replay of every shot: turns detected shots into clips and keeps time while one plays.
 
-The table feed calls `on_frame` for every frame (on its reader thread). When the detector reports the end of
+The table feed calls `on_frame` for each frame it sends to the detector. When the detector reports the end of
 a shot, its clip starts playing at once, at normal speed: from `before` seconds before the first ball moved
 to `after` seconds after the last one stopped, at most `longest` seconds (the start with the hit is kept,
 the end is cut off). A shot found while another replay is playing does not cut it off (#39): it is nearly
@@ -105,6 +105,8 @@ class ShotReplay:
         clock: Callable[[], float] = time.monotonic,
         history: float | None = None,
         trails: bool = True,
+        *,
+        background_detection: bool = False,
     ):
         self.detector = detector or ShotDetector()
         self.clip_settings = clip or ClipSettings()
@@ -115,6 +117,7 @@ class ShotReplay:
         self._pocket_views = FrameHistory[frozenset[int] | None](self._ball_counts.seconds)
         self._pocket_table: TableArea | None = None
         self._clock = clock
+        self._background_detection = background_detection
         self._history = history  # seconds of pictures the feeds keep, None for no limit
         self._tracks = Trails(
             keep=history if trails else max(2 * LOST, self._pocket_views.seconds), track_cue=True
@@ -153,7 +156,7 @@ class ShotReplay:
         self._clip_listeners.append(listener)
 
     def on_frame(self, t: float, frame: Frame) -> None:
-        """Called by the table feed with every frame and its time."""
+        """Called by the table feed with the frame and its capture time."""
         shot = self.detector.update(t, frame)
         balls = self.detector.found
         table = self.detector.table.area
@@ -175,7 +178,8 @@ class ShotReplay:
                 self._pocket_views.push(t, pocket_view)
         self._observation = TableObservation(t, frame, balls, table, cue)
         if shot is not None:
-            self.add(shot, t)
+            # Start playback when the background result is ready so it shows the whole pre-roll.
+            self.add(shot, self._clock() if self._background_detection else t)
 
     def _playback_for(self, clip: Clip, now: float) -> Playback:
         cue_tracks = self.trails.cue_tracks(clip.end) if self.trails is not None else frozenset()
@@ -215,9 +219,14 @@ class ShotReplay:
             # A very long shot can start before the oldest picture in memory: start a second after that.
             oldest = None if self._history is None else now - self._history + 1.0
             clip = replace(clip_for(shot, self._shots, self.clip_settings, oldest), key=uuid.uuid4().hex)
-            if clip.starting_balls is None:
+            replayable = not self._background_detection or self._buffer_can_replay(clip, now)
+            if not replayable and clip.start < shot.start < clip.end:
+                # The camera may have started during pre-roll. Try starting at the shot itself.
+                clip = replace(clip, start=shot.start)
+                replayable = self._buffer_can_replay(clip, now)
+            if replayable and clip.starting_balls is None:
                 clip = replace(clip, starting_balls=self._starting_ball_count(clip, shot.start))
-            if self._pocket_table is not None and self._pocket_views:
+            if replayable and self._pocket_table is not None and self._pocket_views:
                 try:
                     width, _ = self._pocket_table.size
                     pockets = [(x / width, y / width, r / width) for x, y, r in self._pocket_table.pockets]
@@ -230,9 +239,11 @@ class ShotReplay:
                     log.exception("shot %d: pocket observations failed", clip.number)
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
-            if playing is None:
+            if replayable and playing is None:
                 self._playback = self._playback_for(clip, now)
-        if playing is None:
+        if not replayable:
+            log.info("shot %d: footage is no longer available for replay", clip.number)
+        elif playing is None:
             log.info(
                 "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
             )
@@ -248,6 +259,8 @@ class ShotReplay:
                 listener(replace(shot, replay_key=clip.key), now)
             except Exception:
                 log.exception("shot %d: a listener failed", clip.number)  # the replay goes on regardless
+        if not replayable:
+            return clip
         for listener in self._clip_listeners:
             try:
                 listener(clip, now)
@@ -282,7 +295,11 @@ class ShotReplay:
     def _buffer_can_replay(self, clip: Clip, now: float) -> bool:
         # The requested frame advances at the same rate as the history cutoff.
         in_history = self._history is None or now - clip.start < self._history
-        return in_history and (self._buffer_has_frame is None or self._buffer_has_frame(clip.start))
+        return (
+            clip.duration > 0
+            and in_history
+            and (self._buffer_has_frame is None or self._buffer_has_frame(clip.start))
+        )
 
     def skip(self) -> bool:
         """Stop the replay that is playing. False when none is."""
