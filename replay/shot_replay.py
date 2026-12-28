@@ -219,9 +219,14 @@ class ShotReplay:
             # A very long shot can start before the oldest picture in memory: start a second after that.
             oldest = None if self._history is None else now - self._history + 1.0
             clip = replace(clip_for(shot, self._shots, self.clip_settings, oldest), key=uuid.uuid4().hex)
-            if clip.starting_balls is None:
+            replayable = not self._background_detection or self._buffer_can_replay(clip, now)
+            if not replayable and clip.start < shot.start < clip.end:
+                # The camera may have started during pre-roll. Try starting at the shot itself.
+                clip = replace(clip, start=shot.start)
+                replayable = self._buffer_can_replay(clip, now)
+            if replayable and clip.starting_balls is None:
                 clip = replace(clip, starting_balls=self._starting_ball_count(clip, shot.start))
-            if self._pocket_table is not None and self._pocket_views:
+            if replayable and self._pocket_table is not None and self._pocket_views:
                 try:
                     width, _ = self._pocket_table.size
                     pockets = [(x / width, y / width, r / width) for x, y, r in self._pocket_table.pockets]
@@ -234,9 +239,11 @@ class ShotReplay:
                     log.exception("shot %d: pocket observations failed", clip.number)
             self._last = clip
             playing = self._playback if self._playback is not None and self._playback.playing(now) else None
-            if playing is None:
+            if replayable and playing is None:
                 self._playback = self._playback_for(clip, now)
-        if playing is None:
+        if not replayable:
+            log.info("shot %d: footage is no longer available for replay", clip.number)
+        elif playing is None:
             log.info(
                 "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
             )
@@ -252,6 +259,8 @@ class ShotReplay:
                 listener(replace(shot, replay_key=clip.key), now)
             except Exception:
                 log.exception("shot %d: a listener failed", clip.number)  # the replay goes on regardless
+        if not replayable:
+            return clip
         for listener in self._clip_listeners:
             try:
                 listener(clip, now)
@@ -286,7 +295,11 @@ class ShotReplay:
     def _buffer_can_replay(self, clip: Clip, now: float) -> bool:
         # The requested frame advances at the same rate as the history cutoff.
         in_history = self._history is None or now - clip.start < self._history
-        return in_history and (self._buffer_has_frame is None or self._buffer_has_frame(clip.start))
+        return (
+            clip.duration > 0
+            and in_history
+            and (self._buffer_has_frame is None or self._buffer_has_frame(clip.start))
+        )
 
     def skip(self) -> bool:
         """Stop the replay that is playing. False when none is."""

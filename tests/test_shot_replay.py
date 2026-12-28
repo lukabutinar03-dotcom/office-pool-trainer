@@ -99,6 +99,45 @@ def test_a_background_detection_keeps_capture_times_and_starts_playback_when_rea
     assert shots.status(15.0)["replay"]["position"] == 0.0
 
 
+def test_background_detection_with_expired_footage_reports_the_shot_without_replaying_it(monkeypatch):
+    clock = Clock()
+    clock.now = 40.0
+    shots = ShotReplay(clock=clock, history=10.0, background_detection=True)
+    archived, older_loads, reported = [], [], []
+    shots.replay_sources(lambda t: t >= 30.0, older_loads.append)
+    shots.add_clip_listener(lambda clip, now: archived.append(clip))
+    shots.add_listener(lambda result, now: reported.append((result.start, result.end, now)))
+    monkeypatch.setattr(shots.detector, "update", lambda t, frame: Shot(10.0, 13.0))
+
+    shots.on_frame(14.5, np.zeros((32, 32, 3), dtype=np.uint8))
+
+    assert reported == [(10.0, 13.0, 40.0)]
+    assert archived == []
+    assert shots.frame_time(40.0) is None
+    assert not shots.replay_last()
+    assert [clip.number for clip in older_loads] == [1]
+
+
+@pytest.mark.parametrize("first_buffered", [9.5, 14.0])
+def test_background_detection_uses_retained_shot_footage(monkeypatch, first_buffered):
+    clock = Clock()
+    clock.now = 15.0
+    shots = ShotReplay(clock=clock, background_detection=True)
+    archived = []
+    shots.replay_sources(lambda t: t >= first_buffered, None)
+    shots.add_clip_listener(lambda clip, now: archived.append(clip))
+    monkeypatch.setattr(shots.detector, "update", lambda t, frame: Shot(10.0, 13.0))
+
+    shots.on_frame(14.5, np.zeros((32, 32, 3), dtype=np.uint8))
+
+    if first_buffered == 9.5:
+        assert shots.frame_time(15.0) == 10.0
+        assert [(clip.start, clip.end) for clip in archived] == [(10.0, 13.5)]
+    else:
+        assert shots.frame_time(15.0) is None
+        assert archived == []
+
+
 def test_pocket_result_appears_only_after_that_moment_in_the_buffered_replay():
     replays = ShotReplay(history=5, trails=False)
     replays._pocket_table = SimpleNamespace(size=(500, 300), pockets=[(400, 200, 12)])
