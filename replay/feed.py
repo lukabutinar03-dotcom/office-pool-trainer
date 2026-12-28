@@ -126,6 +126,7 @@ class Feed:
 
     def add_frame(self, frame: Frame) -> None:
         """Store one frame from the source. Called by the reader thread; public so it can be tested."""
+        capture_shape = frame.shape[:2]
         frame = self._transform(frame)
         if not frame.size:
             raise ValueError("the crop is outside the camera image")
@@ -137,7 +138,7 @@ class Feed:
                 self._history.push(now, item)
             self._live = frame
             self._disconnected_at = None
-        self._report_rate(frame, now)
+        self._report_rate(capture_shape, frame.shape[:2], now)
         if self._on_frame is not None:
             try:
                 self._on_frame(now, frame)
@@ -147,8 +148,8 @@ class Feed:
                     log.exception("%s: frame watcher failed", self.name)
                 self._watcher_failed = True
 
-    def _report_rate(self, frame: Frame, now: float) -> None:
-        """Log the size and frame rate the source really delivers, once, a few seconds after connecting.
+    def _report_rate(self, capture_shape: tuple[int, int], output_shape: tuple[int, int], now: float) -> None:
+        """Log the capture size, delivered frame rate and any change in output size once per connection.
 
         Cameras quietly fall back to other modes (the table camera gives 9 fps if asked for 720p at 30),
         so this is the first thing to check when the replay looks choppy.
@@ -161,8 +162,10 @@ class Feed:
         self._count += 1
         elapsed = now - self._count_start
         if elapsed >= RATE_REPORT_SECONDS:
-            h, w = frame.shape[:2]
-            log.info("%s: %dx%d at %.1f fps", self.name, w, h, self._count / elapsed)
+            height, width = capture_shape
+            output_height, output_width = output_shape
+            output = f" (output {output_width}x{output_height})" if output_shape != capture_shape else ""
+            log.info("%s: %dx%d at %.1f fps%s", self.name, width, height, self._count / elapsed, output)
             self._count = -1
 
     def _run(self) -> None:

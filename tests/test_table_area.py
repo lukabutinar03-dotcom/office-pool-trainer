@@ -198,6 +198,9 @@ def test_the_camera_key_changes_with_the_options_that_shape_the_picture():
     assert base != table_camera_key(parse_args(["--crop", "460,290,1000,740", "--straighten"]))
     assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740"]))
     assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740", "--straighten", "--tilt", "2"]))
+    assert base != table_camera_key(
+        parse_args(["--crop", "460,290,1040,740", "--straighten", "--table-output-width", "1600"])
+    )
 
 
 def test_camera_calibration_distinguishes_sources_without_storing_the_address():

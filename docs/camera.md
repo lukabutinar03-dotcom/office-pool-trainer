@@ -13,8 +13,16 @@ plugged straight into the PC, with OpenCV's default Windows backend (Media Found
 The installed camera uses **1080p at 30 fps**, the app default. The 180° lens covers the table at the
 mounted height. The 720p mode at 60 fps crops out part of that view.
 
-The app logs what it really gets a few seconds after connecting, for example
-`table: 1920x1080 at 30.4 fps`. If the replay looks choppy, check that line first.
+The app logs the capture resolution and the frame rate it delivers a few seconds after connecting. If
+framing or resizing changes the dimensions, the log also shows the output size. For example,
+`table: 3840x2160 at 29.8 fps (output 1600x900)`. If the replay looks choppy, check that line first.
+
+For a higher-resolution camera, `--table-output-width 1600` keeps the requested capture mode but shrinks
+the table image after framing and before JPEG buffering. This can reduce processing time at the cost of
+detail in the live view and new replays and game recordings. It preserves the aspect ratio and never upscales.
+In the web app, the cap must be at least `--shot-width` (520 pixels by default) to preserve the configured
+shot-detection resolution. The app keeps the full framed resolution by default. After changing the output
+width, start the app with the table clear so it can learn the new calibration.
 
 ## Opening the camera quickly
 Media Foundation normally takes about **14 seconds** to open this camera. With the setting

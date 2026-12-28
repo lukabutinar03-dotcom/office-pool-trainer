@@ -9,7 +9,8 @@ import pytest
 import sources
 from feed import Feed
 from frames import make_transform
-from options import make_feed
+from options import make_feed, make_feeds
+from web import parse_args
 
 
 class Clock:
@@ -52,6 +53,22 @@ def test_feed_applies_transform_and_compression():
     out = feed.delayed(clock.now)
     assert out.shape == (10, 32, 3)
     assert abs(int(out.mean()) - 100) <= 2
+
+
+@pytest.mark.parametrize(("cap", "shape"), [(None, (240, 160)), ("80", (120, 80)), ("200", (240, 160))])
+def test_table_output_width_applies_after_framing_and_only_to_the_table(cap, shape):
+    argv = ["--camera", "test", "--stroke", "test", "--crop", "0,0,240,160", "--rotate", "90",
+            "--shot-width", "80"]  # fmt: skip
+    if cap is not None:
+        argv.extend(["--table-output-width", cap])
+    args = parse_args(argv)
+    table, stroke = make_feeds(args)
+    assert stroke is not None
+    frame = np.full((240, 320, 3), 100, np.uint8)
+    table.add_frame(frame)
+    stroke.add_frame(frame)
+    assert cv2.imdecode(np.frombuffer(table.live_item(), np.uint8), cv2.IMREAD_COLOR).shape == (*shape, 3)
+    assert stroke.live().shape == frame.shape
 
 
 class FlakySource:
@@ -154,15 +171,21 @@ def test_feed_reconnects_when_a_frame_is_too_small_for_the_crop(monkeypatch, qua
     second.close.assert_called_once()
 
 
-def test_feed_logs_the_real_frame_rate_once(caplog):
+@pytest.mark.parametrize(
+    ("crop", "message"),
+    [(None, "table: 32x24 at 10.0 fps"), ((0, 0, 16, 12), "table: 32x24 at 10.0 fps (output 16x12)")],
+)
+def test_feed_logs_the_real_frame_rate_once(caplog, crop, message):
     clock = Clock()
-    feed = Feed("table", lambda: None, delay=1.0, jpeg_quality=0, clock=clock)
+    feed = Feed(
+        "table", lambda: None, delay=1.0, transform=make_transform(crop=crop), jpeg_quality=0, clock=clock
+    )
     with caplog.at_level(logging.INFO, logger="feed"):
         for i in range(200):  # 20 s at 10 fps
             clock.now = i / 10
             feed.add_frame(solid(1))
     reports = [r.getMessage() for r in caplog.records if "fps" in r.getMessage()]
-    assert reports == ["table: 32x24 at 10.0 fps"]
+    assert reports == [message]
 
 
 def test_feed_hands_out_buffered_items_without_decoding():

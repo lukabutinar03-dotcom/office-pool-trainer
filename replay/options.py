@@ -11,7 +11,7 @@ from pathlib import Path
 from feed import Feed
 from frames import LENS_CENTRE, LENS_FOCAL, Frame, Transform, make_transform, parse_crop
 from shot_replay import ClipSettings
-from shots import ShotSettings
+from shots import ShotSettings, shrink
 from sources import TEST_PATTERN, CameraControls, source_opener
 
 FrameWatcher = Callable[[float, Frame], None]
@@ -46,6 +46,13 @@ def add_camera_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--width", type=int, default=1920, help="camera width to ask for (default 1920)")
     p.add_argument("--height", type=int, default=1080, help="camera height to ask for (default 1080)")
     p.add_argument("--fps", type=int, default=30, help="camera frame rate to ask for (default 30)")
+    p.add_argument(
+        "--table-output-width",
+        type=int,
+        metavar="PIXELS",
+        help="maximum table image width after crop and rotation, for live view and replays;"
+        " leave unset to keep full detail",
+    )
     # Fixed picture settings for the table camera. Its automatic exposure and white balance shift the colours
     # with the light and with what is on the table, which moves the cloth and the balls' colours (#129).
     p.add_argument(
@@ -114,6 +121,8 @@ def check_camera_options(p: argparse.ArgumentParser, args: argparse.Namespace) -
         p.error("--delay must be more than 0")
     if not 0 <= args.jpeg_quality <= 100:
         p.error("--jpeg-quality must be 0 to 100")
+    if args.table_output_width is not None and args.table_output_width < 1:
+        p.error("--table-output-width must be more than 0")
     if args.straighten is not None and not 0 < args.straighten <= 1:
         p.error("--straighten must be more than 0 and at most 1")
     if args.lens_focal <= 0:
@@ -270,12 +279,13 @@ def table_camera_key(args: argparse.Namespace) -> str:
     elif source != TEST_PATTERN and "://" not in source:
         source = str(Path(source).resolve())
     fingerprint = sha256(source.encode()).hexdigest()
-    return (
+    key = (
         f"source={fingerprint} size={args.width}x{args.height} rotate={args.rotate} "
         f"crop={args.crop} straighten={args.straighten} "
         f"lens={args.lens_focal:g}@{args.lens_centre[0]:g},{args.lens_centre[1]:g} tilt={args.tilt:g} "
         f"shot-width={args.shot_width}"
     )
+    return key if args.table_output_width is None else f"{key} output-width={args.table_output_width}"
 
 
 def make_feed(
@@ -305,9 +315,17 @@ def make_feeds(
 
     Both keep `history` seconds of frames for shot replays; `on_table_frame` sees every table frame.
     """
-    table_transform = make_transform(
+    camera_view = make_transform(
         args.rotate, args.crop, args.straighten, args.lens_focal, args.tilt, args.lens_centre
     )
+    output_width = args.table_output_width
+
+    def table_transform(frame: Frame) -> Frame:
+        frame = camera_view(frame)
+        if output_width is not None and frame.size:
+            frame = shrink(frame, output_width)
+        return frame
+
     controls = CameraControls(args.exposure, args.white_balance, args.gain)
     table = make_feed("table", args.camera, args, table_transform, history, on_table_frame, controls)
     stroke = None
