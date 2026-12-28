@@ -26,15 +26,18 @@ import errno
 import io
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import asynccontextmanager
 from ipaddress import ip_address, ip_network
+from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Lock
 from typing import Annotated, Protocol
 from urllib.parse import urlsplit
 
 import segno
+from anyio import CancelScope
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg, decode
@@ -48,6 +51,8 @@ from replay_export import export_mp4, stream_mp4, write_mp4
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 from store import Store
 from window import ScreenWindow
 
@@ -66,6 +71,32 @@ WAIT_STEP = 0.1
 SOUNDS_LOOK_EVERY = 2.0  # seconds between looks in the sounds folder, so a file put there is found soon
 
 Item = Frame | bytes
+
+
+class ReplayVideoResponse(StreamingResponse):
+    def __init__(self, chunks: Generator[bytes, None, None]):
+        # Resolve the selected shot before sending a success status.
+        first = next(chunks)
+        self._chunks = chunks
+        lock = self._lock = Lock()
+
+        def next_chunk() -> bytes | None:
+            with lock:
+                return next(chunks, None)
+
+        super().__init__(chain((first,), iter(next_chunk, None)), media_type="video/mp4")
+
+    def _close_chunks(self) -> None:
+        # A cancelled request can leave its encoding worker running.
+        with self._lock:
+            self._chunks.close()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with CancelScope(shield=True):
+                await run_in_threadpool(self._close_chunks)
 
 
 class ScreenWindowControl(Protocol):
@@ -375,7 +406,16 @@ def create_app(
 
     @app.get("/api/shots/saved/{replay_id}/playback")
     def saved_replay_video(replay_id: int) -> StreamingResponse:
-        return StreamingResponse(stream_mp4(load_saved_replay(replay_id)), media_type="video/mp4")
+        def chunks() -> Generator[bytes, None, None]:
+            if archive is None or not 0 < replay_id < 2**63:
+                raise MissingReplay(replay_id)
+            with archive.video_source(replay_id) as replay:
+                yield from stream_mp4(replay, replay.samples)
+
+        try:
+            return ReplayVideoResponse(chunks())
+        except MissingReplay as error:
+            raise HTTPException(404, "This replay is no longer available.") from error
 
     @app.get("/api/shots/saved/{replay_id}/export")
     def export_saved_replay(replay_id: int) -> Response:

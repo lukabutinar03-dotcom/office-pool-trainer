@@ -1,9 +1,11 @@
 """Export the archived camera views as a synchronized MP4."""
 
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from io import BytesIO
-from typing import BinaryIO
+from typing import BinaryIO, Protocol
 
 import av
 import cv2
@@ -14,6 +16,13 @@ from replay_archive import CAMERA_FEEDS, SavedReplay
 FPS = 30
 PLAYBACK_HEIGHT = 540
 PLAYBACK_WIDTH = 1920
+
+
+class TimedReplay(Protocol):
+    @property
+    def duration(self) -> float: ...
+
+    def frame(self, feed: str, position: float) -> bytes | None: ...
 
 
 class _PlaybackBuffer(BytesIO):
@@ -44,9 +53,9 @@ def export_mp4(replay: SavedReplay) -> bytes:
         return output.getvalue()
 
 
-def stream_mp4(replay: SavedReplay) -> Iterator[bytes]:
+def stream_mp4(replay: TimedReplay, samples: dict[str, bytes]) -> Iterator[bytes]:
     with _PlaybackBuffer() as output:
-        yield from _encode_mp4(output, (replay,), _camera_samples(replay), playback=output)
+        yield from _encode_mp4(output, (replay,), samples, playback=output)
 
 
 def write_mp4(output: BinaryIO, replays: Iterable[SavedReplay], samples: dict[str, bytes]) -> None:
@@ -60,7 +69,7 @@ def _camera_samples(replay: SavedReplay) -> dict[str, bytes]:
 
 def _encode_mp4(
     output: BinaryIO,
-    replays: Iterable[SavedReplay],
+    replays: Iterable[TimedReplay],
     samples: dict[str, bytes],
     *,
     playback: _PlaybackBuffer | None = None,
@@ -77,20 +86,26 @@ def _encode_mp4(
         for feed, (h, width, _) in zip(feeds, shapes, strict=True)
     ]
     options = {}
-    codec = {"preset": "veryfast"}
+    # Keep the lookahead used by veryfast so quicker motion estimation still produces compact downloads.
+    codec = {"preset": "superfast", "x264-params": "rc-lookahead=10:mbtree=1"}
     if playback is not None:
-        options = {"movflags": "empty_moov+default_base_moof+frag_keyframe+skip_trailer"}
+        options = {
+            "movflags": "empty_moov+default_base_moof+frag_keyframe+skip_trailer",
+            "frag_duration": "100000",
+        }
         # Match the codec advertised to MediaSource in screen.js.
         codec = {"preset": "ultrafast", "tune": "zerolatency", "profile": "baseline", "level": "4.2"}
     with av.open(output, mode="w", format="mp4", options=options) as container:
         stream = container.add_stream("libx264", rate=FPS, options=codec)
         if playback is not None:
-            stream.gop_size = 8  # Send a playable fragment about every quarter second of video.
+            stream.gop_size = 8
         stream.width = sum(width for _, width, _ in panels)
         stream.height = height
         stream.pix_fmt = "yuv420p"
-        for replay in replays:
-            for frame in _video_frames(replay, panels, height):
+        frames = (frame for replay in replays for frame in _video_frames(replay, panels, height))
+        prepared = frames if playback is not None else _prepare_ahead(frames)
+        with closing(prepared):
+            for frame in prepared:
                 container.mux(stream.encode(frame))
                 if playback is not None and playback.tell():
                     yield playback.drain()
@@ -99,8 +114,17 @@ def _encode_mp4(
         yield playback.drain()
 
 
+def _prepare_ahead(frames: Iterator[av.VideoFrame]) -> Generator[av.VideoFrame, None, None]:
+    """Decode and compose one frame ahead while the export encoder works on the current frame."""
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-export") as worker:
+        pending = worker.submit(next, frames, None)
+        while (frame := pending.result()) is not None:
+            pending = worker.submit(next, frames, None)
+            yield frame
+
+
 def _video_frames(
-    replay: SavedReplay, panels: list[tuple[str, int, bool]], height: int
+    replay: TimedReplay, panels: list[tuple[str, int, bool]], height: int
 ) -> Iterator[av.VideoFrame]:
     # Reuse the decoded image when a slower camera has no new frame. Missing views stay blank.
     previous = {feed: (None, np.zeros((height, width, 3), dtype=np.uint8)) for feed, width, _ in panels}

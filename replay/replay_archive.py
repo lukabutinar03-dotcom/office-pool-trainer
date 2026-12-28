@@ -52,6 +52,26 @@ class SavedReplay:
         return frames[max(0, after - 1)][1]
 
 
+class ReplayVideo:
+    """Walk the archived camera frames in playback order, keeping one frame of lookahead."""
+
+    def __init__(self, duration: float, rows: dict[str, Iterator[sqlite3.Row]]):
+        self.duration = duration
+        self._rows = rows
+        self._current = {feed: next(items, None) for feed, items in rows.items()}
+        self.samples = {feed: row["jpeg"] for feed, row in self._current.items() if row is not None}
+        self._next = {feed: next(rows[feed], None) for feed in self.samples}
+
+    def frame(self, feed: str, position: float) -> bytes | None:
+        following = self._next.get(feed)
+        while following is not None and following["position"] <= position:
+            self._current[feed] = following
+            following = next(self._rows[feed], None)
+        self._next[feed] = following
+        current = self._current.get(feed)
+        return current["jpeg"] if current is not None else None
+
+
 @dataclass(frozen=True)
 class ReplaySnapshot:
     frames: dict[str, list[tuple[float, Frame | bytes]]]
@@ -117,8 +137,8 @@ class ReplayArchive:
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-archive")
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        with closing(sqlite3.connect(self.path)) as db:
+    def _connect(self, *, check_same_thread: bool = True) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path, check_same_thread=check_same_thread)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys = ON")
             yield db
@@ -223,10 +243,31 @@ class ReplayArchive:
             return self._load(db, replay_id)
 
     @contextmanager
+    def video_source(self, replay_id: int) -> Iterator[ReplayVideo]:
+        # A single streaming response reads this snapshot sequentially, possibly on different workers.
+        with self._connect(check_same_thread=False) as db:
+            db.execute("BEGIN")
+            replay = db.execute("SELECT duration FROM replays WHERE id = ?", (replay_id,)).fetchone()
+            if replay is None:
+                raise MissingReplay(replay_id)
+            rows = {
+                feed: db.execute(
+                    "SELECT position, jpeg FROM frames WHERE replay = ? AND feed = ? ORDER BY position",
+                    (replay_id, feed),
+                )
+                for feed in CAMERA_FEEDS
+            }
+            video = ReplayVideo(replay["duration"], rows)
+            if not video.samples:
+                raise MissingReplay(replay_id)
+            yield video
+
+    @contextmanager
     def selection(self, replay_ids: list[int]) -> Iterator[tuple[dict[str, bytes], Iterator[SavedReplay]]]:
         """Read selected shots one at a time from the same snapshot, even during archive rotation."""
         ordered_ids = sorted(replay_ids)
-        with self._connect() as db:
+        # The export's frame preparation worker consumes the snapshot after validation.
+        with self._connect(check_same_thread=False) as db:
             db.execute("BEGIN")
             samples = {}
             for replay_id in ordered_ids:

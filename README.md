@@ -206,12 +206,13 @@ viewing with automatic shot replays. Keys on the screen: `a`
 live with shot replays (the default), `d` fixed delay, `l` live only, `v` virtual table, `r` replay the last
 shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
 
-Open **Saved replays** on the table screen to watch an earlier shot. The player streams the video so
-you can start watching while the rest loads. Use **Playback speed** in the player to slow the clip down
-to 0.75×, 0.5×, or 0.25×, or return to normal speed with 1×. Choose **Export MP4** beside a shot to
-download it at full resolution. Both videos show the recorded ball trails and the stroke camera view
-when available. The app saves detected shots automatically when it has footage. The list shows the newest
-shots first and survives restarts. When a new replay is saved beyond the 100-replay limit, the oldest one is deleted.
+Open **Saved replays** on the table screen to watch an earlier shot. The player reads and streams the
+opening frames first so you can start watching while the rest loads. Use **Playback speed** in the
+player to slow the clip down to 0.75×, 0.5×, or 0.25×, or return to normal speed with 1×. Choose
+**Export MP4** beside a shot to download it at full resolution. Both videos show the recorded ball trails
+and the stroke camera view when available. The app saves detected shots automatically when it has footage.
+The list shows the newest shots first and survives restarts. When a new replay is saved beyond the 100-replay
+limit, the oldest one is deleted.
 When the overhead camera detects movement from a packed rack during a shot, the clip is labelled **Break** in
 yellow. Only the first of consecutive break detections gets the label. The latest shot before that break with
 two or three visible balls near the start of its saved pre-roll is labelled **Last shot** in blue. The search
